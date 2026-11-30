@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+
 - Rewrite app in Rust (cf2c107)
 
 ### Changed

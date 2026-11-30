@@ -155,6 +155,7 @@ if ($Mode -eq 'Append') {
     foreach ($bucket in $entriesByBucket.Keys) {
         if ($entriesByBucket[$bucket].Count -eq 0) { continue }
         $null = $newBodyLines.Add("### $bucket")
+        $null = $newBodyLines.Add('')
         foreach ($bullet in $entriesByBucket[$bucket]) {
             $null = $newBodyLines.Add($bullet)
         }
