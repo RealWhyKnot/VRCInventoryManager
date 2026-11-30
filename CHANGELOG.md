@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **deps:** Bump yanked sha2 to 0.11.3 (7bcd8ba)
+- **changelog:** Add blank line after section headings (d0761ed)
+
 ### Added
 
 - Rewrite app in Rust (cf2c107)
