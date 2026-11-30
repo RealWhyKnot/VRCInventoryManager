@@ -1,9 +1,9 @@
-use super::{Duration, Mode, app};
+use super::{Mode, app};
 
 #[test]
 fn pageframe_reads_and_mutates_fixture_api_without_a_window() {
     use pageframe::host::{ColorScheme, HostConfig, HostSession, Url};
-    use std::{cell::RefCell, rc::Rc, time::Instant};
+    use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Instant};
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -15,8 +15,13 @@ fn pageframe_reads_and_mutates_fixture_api_without_a_window() {
     let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     let router = app(Mode::Empty);
     let _server = runtime.spawn(async move { axum::serve(listener, router).await });
-    let mut session =
-        HostSession::new(HostConfig::url(url).color_scheme(ColorScheme::Dark)).unwrap();
+    let (woke, wakes) = mpsc::channel();
+    let config = HostConfig::url(url)
+        .color_scheme(ColorScheme::Dark)
+        .wake(move || {
+            let _ = woke.send(());
+        });
+    let mut session = HostSession::new(config).unwrap();
     let posts = Rc::new(RefCell::new(Vec::new()));
     let collected = Rc::clone(&posts);
     session.on_post_message(move |message| collected.borrow_mut().push(message.to_owned()));
@@ -37,10 +42,19 @@ fn pageframe_reads_and_mutates_fixture_api_without_a_window() {
         }).catch(error => ipc.postMessage('fixture-error:' + error.message));
     "#,
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while posts.borrow().is_empty() && Instant::now() < deadline {
+    loop {
         session.poll();
-        std::thread::sleep(Duration::from_millis(10));
+        if !posts.borrow().is_empty() {
+            break;
+        }
+        let woken = match session.next_wake() {
+            Some(at) => match wakes.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => true,
+                Err(mpsc::RecvTimeoutError::Disconnected) => false,
+            },
+            None => wakes.recv().is_ok(),
+        };
+        assert!(woken, "the page session dropped its wake callback");
     }
     assert!(
         posts
