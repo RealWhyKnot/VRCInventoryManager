@@ -3,7 +3,12 @@ use super::{Mode, app};
 #[test]
 fn pageframe_reads_and_mutates_fixture_api_without_a_window() {
     use pageframe::host::{ColorScheme, HostConfig, HostSession, Url};
-    use std::{cell::RefCell, rc::Rc, sync::mpsc, time::Instant};
+    use std::{
+        cell::RefCell,
+        rc::Rc,
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -42,19 +47,28 @@ fn pageframe_reads_and_mutates_fixture_api_without_a_window() {
         }).catch(error => ipc.postMessage('fixture-error:' + error.message));
     "#,
     );
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         session.poll();
         if !posts.borrow().is_empty() {
             break;
         }
-        let woken = match session.next_wake() {
-            Some(at) => match wakes.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => true,
-                Err(mpsc::RecvTimeoutError::Disconnected) => false,
-            },
-            None => wakes.recv().is_ok(),
-        };
-        assert!(woken, "the page session dropped its wake callback");
+        let now = Instant::now();
+        let remaining = deadline.saturating_duration_since(now);
+        assert!(
+            !remaining.is_zero(),
+            "page script did not post a message within 30 seconds"
+        );
+        let wait = session.next_wake().map_or(remaining, |at| {
+            at.saturating_duration_since(now).min(remaining)
+        });
+        assert!(
+            !matches!(
+                wakes.recv_timeout(wait),
+                Err(mpsc::RecvTimeoutError::Disconnected)
+            ),
+            "the page session dropped its wake callback"
+        );
     }
     assert!(
         posts
