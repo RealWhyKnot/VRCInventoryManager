@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump base64 from 0.22.1 to 0.23.1 (a540aaf)
+
+### Changed
+
 - **deps-dev:** Bump postcss-html from 2.0.0 to 2.0.1 (1697f04)
 
 ### Changed
