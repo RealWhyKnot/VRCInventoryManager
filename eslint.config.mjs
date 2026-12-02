@@ -68,6 +68,7 @@ const workerEntries = globSync("**/wrangler.{toml,json,jsonc}", { cwd: root, exc
 
 const toolEntries = ["**/*.config.{js,mjs,cjs,ts,mts,cts}", "**/*.d.ts", ...workerEntries];
 
+const singleLetter = "Spell the name out; single letters aren't names (GEN-8).";
 const syntax = [
   {
     selector:
@@ -115,6 +116,38 @@ const syntax = [
     selector:
       ":matches(CallExpression[callee.name=/^parse(Int|Float)$/], CallExpression[callee.object.name='Number'][callee.property.name=/^parse(Int|Float)$/]):not([arguments.1.type='Literal']:not([arguments.1.value=10]))",
     message: "Parse decimal numbers with Number() and check Number.isFinite; parseInt only for another radix.",
+  },
+  {
+    selector:
+      "AssignmentExpression[left.type='MemberExpression']:matches([left.property.name=/^(innerHTML|outerHTML)$/], [left.property.value=/^(innerHTML|outerHTML)$/])",
+    message: "Set text with textContent or build nodes, never innerHTML or outerHTML (SEC-3).",
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name='insertAdjacentHTML'], CallExpression[callee.property.name=/^write(ln)?$/]:matches([callee.object.name='document'], [callee.object.property.name='document'])",
+    message: "No insertAdjacentHTML or document.write; use textContent or build nodes (SEC-3).",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value=/^(node:)?child_process$/] > ImportSpecifier[imported.name=/^exec(Sync)?$/], VariableDeclarator:matches([init.callee.name='require'][init.arguments.0.value=/^(node:)?child_process$/], [init.argument.source.value=/^(node:)?child_process$/], [init.source.value=/^(node:)?child_process$/]) > ObjectPattern > Property[key.name=/^exec(Sync)?$/], MemberExpression[property.name=/^exec(Sync)?$/]:matches([object.name=/^(child_process|childProcess)$/], [object.callee.name='require'][object.arguments.0.value=/^(node:)?child_process$/], [object.argument.source.value=/^(node:)?child_process$/])",
+    message: "Start programs with spawn or execFile and an argument array, never exec or execSync (SEC-9).",
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value=/^(node:)?child_process$/][importKind!='type'] > :matches(ImportNamespaceSpecifier, ImportDefaultSpecifier), VariableDeclarator[id.type='Identifier']:matches([init.callee.name='require'][init.arguments.0.value=/^(node:)?child_process$/], [init.argument.source.value=/^(node:)?child_process$/], [init.source.value=/^(node:)?child_process$/])",
+    message: "Import spawn or execFile from child_process by name so exec stays out of reach (SEC-9).",
+  },
+  { selector: "Property[key.name='shell'][value.value=true]", message: "No shell: true; pass the program and an argument array (SEC-9)." },
+  { selector: "Property[key.name='rejectUnauthorized'][value.value=false]", message: "Certificate checks stay on (SEC-32)." },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(prepare|exec|query)$/]:matches([arguments.0.type='TemplateLiteral'][arguments.0.expressions.length>0], [arguments.0.type='BinaryExpression'][arguments.0.operator='+']:not([arguments.0.left.type='Literal'][arguments.0.right.type='Literal'])):not([callee.object.regex], [callee.object.callee.name='RegExp'], [callee.object.name=/^(re|regex|regExp|pattern)$|(Re|Regex|RegExp|Pattern)$/])",
+    message: "Bind SQL values as parameters, never ${} or + in the SQL text (SEC-8).",
+  },
+  {
+    selector:
+      ":matches(TSTypeParameter > Identifier.name, :matches(TSTypeAliasDeclaration, TSInterfaceDeclaration, TSEnumDeclaration, TSEnumMember, TSModuleDeclaration, TSDeclareFunction) > Identifier.id, :matches(TSFunctionType, TSConstructorType, TSMethodSignature, TSCallSignatureDeclaration, TSConstructSignatureDeclaration, TSDeclareFunction, TSEmptyBodyFunctionExpression, TSIndexSignature) > Identifier.params, TSIndexSignature > Identifier.parameters, TSMappedType > Identifier.key, TSParameterProperty > Identifier.parameter, TSNamedTupleMember > Identifier.label, LabeledStatement > Identifier.label, ObjectPattern > Property[shorthand=true] > Identifier.value)[name=/^.$/u]",
+    message: singleLetter,
   },
 ];
 const defaultExports = [
@@ -222,6 +255,18 @@ const local = {
         };
       },
     },
+    "import-name": {
+      meta: { type: "suggestion", schema: [] },
+      create(context) {
+        const nameOf = (node) => (node.type === "Identifier" ? node.name : node.value);
+        return {
+          ImportSpecifier(node) {
+            const name = nameOf(node.local);
+            if (/^.$/u.test(name) && nameOf(node.imported) === name) context.report({ node: node.local, message: singleLetter });
+          },
+        };
+      },
+    },
   },
 };
 
@@ -256,7 +301,11 @@ export default defineConfig(
     rules: {
       eqeqeq: ["error", "smart"],
       "guard-for-in": "error",
+      "id-length": ["error", { min: 2, properties: "never" }],
       "max-lines": ["error", { max: 600, skipBlankLines: false, skipComments: false }],
+      "no-eval": "error",
+      "no-new-func": "error",
+      "no-script-url": "error",
       "no-restricted-syntax": ["error", ...syntax, ...defaultExports],
       "no-var": "error",
       "preserve-caught-error": ["error", { requireCatchParameter: true }],
@@ -264,6 +313,7 @@ export default defineConfig(
       "local/comments": "error",
       "local/file-name": "error",
       "local/fetch-ok": "error",
+      "local/import-name": "error",
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
       "@typescript-eslint/ban-ts-comment": ["error", { "ts-check": true, "ts-expect-error": true, "ts-ignore": true, "ts-nocheck": true }],
       "@typescript-eslint/consistent-type-definitions": ["error", "type"],
@@ -331,6 +381,7 @@ export default defineConfig(
             "vue/define-props-declaration": ["error", "type-based"],
             "vue/no-restricted-syntax": ["error", ...vueStyle],
             "vue/enforce-style-attribute": "error",
+            "vue/no-v-html": "error",
           },
         },
       ]
@@ -360,6 +411,7 @@ export default defineConfig(
           languageOptions: { parserOptions: { parser: tseslint.parser, projectService: false, project: true } },
           rules: {
             "no-restricted-syntax": ["error", ...syntax, ...astroStyle],
+            "astro/no-set-html-directive": "error",
             "astro/no-unused-css-selector": "error",
           },
         },

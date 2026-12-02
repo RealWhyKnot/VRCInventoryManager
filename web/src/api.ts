@@ -132,7 +132,7 @@ export function logFailure(operation: string, status?: number): void {
   console.warn(`VRCInventoryManager: ${key}`);
 }
 
-async function request<T>(path: string, validate: (value: unknown) => value is T, method = "GET", body?: unknown): Promise<T> {
+async function request<Value>(path: string, validate: (value: unknown) => value is Value, method = "GET", body?: unknown): Promise<Value> {
   const operation = `${method} ${path.split("?")[0]?.replace(/(\/spritesheet|\/remote)\/[^/]+$/, "$1/:id")}`;
   const options: RequestInit = {
     method,

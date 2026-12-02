@@ -107,7 +107,7 @@ pub fn parse_cookies(encoded: &str) -> Result<Cookies> {
     })
 }
 
-fn property<'a>(item: &'a Value, name: &str) -> Option<&'a str> {
+fn property<'item>(item: &'item Value, name: &str) -> Option<&'item str> {
     item.as_object()?
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name))?
