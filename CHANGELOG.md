@@ -4,11 +4,7 @@
 
 ### Changed
 
-- **deps-dev:** Bump typescript-eslint from 8.72.2 to 8.74.0 (c48c9bd)
-
-### Changed
-
-- **deps:** Bump lru from 0.18.5 to 0.19.2 (4c8855f)
+- **deps:** Bump rfd from 0.17.2 to 0.18.0 (12f81ce)
 
 ### Fixed
 
