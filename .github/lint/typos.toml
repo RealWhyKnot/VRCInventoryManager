@@ -1,3 +1,8 @@
+[default]
+extend-ignore-re = [
+  '\([0-9a-f]{7,40}\)',
+]
+
 [files]
 extend-exclude = [
   "*.lock",
@@ -9,9 +14,6 @@ extend-exclude = [
   "node_modules/",
   ".yarn/",
 ]
-
-[default]
-extend-ignore-re = ['\([0-9a-f]{7,40}\)']
 
 [default.extend-identifiers]
 from_numer_denom_ms = "from_numer_denom_ms"
