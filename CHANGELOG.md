@@ -4,7 +4,11 @@
 
 ### Changed
 
-- **deps:** Bump zip from 9.8.2 to 9.9.0 (db6f5e6)
+- **deps-dev:** Bump typescript-eslint from 8.72.2 to 8.74.0 (c48c9bd)
+
+### Changed
+
+- **deps:** Bump lru from 0.18.5 to 0.19.2 (4c8855f)
 
 ### Fixed
 
