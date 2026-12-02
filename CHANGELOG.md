@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump postcss-html from 2.0.0 to 2.0.1 (1697f04)
+
+### Changed
+
 - **deps:** Bump rfd from 0.17.2 to 0.18.0 (12f81ce)
 
 ### Fixed
