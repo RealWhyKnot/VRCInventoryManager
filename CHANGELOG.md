@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **deps:** Bump lru from 0.18.5 to 0.19.2 (4c8855f)
+- **deps:** Bump zip from 9.8.2 to 9.9.0 (db6f5e6)
 
 ### Fixed
 
