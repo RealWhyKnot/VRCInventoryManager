@@ -8,38 +8,37 @@
   <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-2dd4bf?style=flat-square&labelColor=0f1419"></a>
 </p>
 
-# VRCInventoryManager
+<p align="center">
+  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest">Download</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/issues/new">Report a bug</a> ·
+  <a href=".github/SECURITY.md">Security</a>
+</p>
 
-Browse your VRChat screenshots and check how stickers and emoji will look before you upload them. You can also preview and delete uploads already on your VRChat account.
-
-[Download](https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/RealWhyKnot/VRCInventoryManager/issues/new) · [Security](.github/SECURITY.md)
+Browse your VRChat screenshots, preview how stickers and emoji will look before uploading, and manage or delete uploads already on your account.
 
 ## Install
 
-On 64-bit Windows, run the setup file from the latest release. It installs for your Windows account and adds a Start menu shortcut. For a portable copy, unzip the win-x64 archive and run `VRCInventoryManager.exe`.
+Download the setup file from the [latest release](https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest) (64-bit Windows, per-user install with Start menu shortcut), or unzip the `win-x64` archive for a portable copy and run `VRCInventoryManager.exe`.
 
-Sign into VRChat in [VRCX](https://github.com/vrcx-team/VRCX) to use the remote inventory. VRCInventoryManager reads the VRChat session cookies VRCX saved locally. If the session expires, sign in again in VRCX and select **Reconnect**. You can browse local files without VRCX.
+To manage remote VRChat uploads, sign in through [VRCX](https://github.com/vrcx-team/VRCX). VRCInventoryManager reuses VRCX's saved local session cookies; if your session expires, sign back into VRCX and click **Reconnect**. Local browsing works without VRCX.
 
 ## Browse and upload
 
-- Use the folder tree and search to find local photos, stickers, emoji and prints. You can also drop image files or a folder onto the window.
-- The **Photos** source reads `picture_output_folder` from `VRChat\VRChat\config.json` in your Windows LocalLow folder. It defaults to the `VRChat` subfolder of your Windows Pictures folder. See the [VRChat configuration guide](https://docs.vrchat.com/docs/configuration-file).
-- The light table plays GIFs and PNG sprite sheets. Switch between checkerboard, dark and light backdrops to check transparency. Choose from 27 animation styles and override the upload's loop style.
-- The app fetches your VRChat inventory page by page. Filter to stickers or emoji, preview an upload or delete it. The quota gauges show how many sticker and emoji slots you've used.
+- Browse local photos, stickers, emoji, and prints with the folder tree, search, or drag-and-drop.
+- **Photos** reads `picture_output_folder` from `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat\config.json` (defaults to `Pictures\VRChat`; see the [VRChat config docs](https://docs.vrchat.com/docs/configuration-file)).
+- Preview GIFs and PNG sprite sheets on checkerboard, dark, or light backdrops, test all 27 animation styles, and override the upload loop style.
+- Page through your VRChat inventory, filter stickers or emoji, check slot quota gauges, and delete old uploads.
 
-## Settings and updates
+## Settings, updates, and logs
 
-Open **Settings** to see the selected local folder, connection and app version, or turn off checks for updates. Stable builds offer stable releases. Beta builds can also offer prereleases.
+Open **Settings** to check your folder, connection, and version, or turn off update checks. Stable builds track stable releases; beta builds include prereleases. The updater asks before installing, then runs the new setup for an installed copy (or replaces the exe for a portable copy) and relaunches the app.
 
-The updater asks before it installs anything. It runs the new setup for an installed copy or replaces the executable for a portable copy, then reopens the app.
-
-Settings live in `%APPDATA%\VRCInventoryManager\settings.json`. The app writes `VRCInventoryManager.debug.log` beside the executable, with a fallback to the settings folder. It keeps one backup and caps each file at 2 MiB. Set `VRCIM_DEBUG=1` before starting to include debug messages.
+Settings are stored in `%APPDATA%\VRCInventoryManager\settings.json`. Logs go to `VRCInventoryManager.debug.log` next to the exe (or in the settings folder), capped at 2 MiB with one backup. Set `VRCIM_DEBUG=1` before launch for debug output.
 
 ## Build from source
 
-On 64-bit Windows, install rustup, the Visual Studio C++ build tools with a Windows SDK, Node.js 24, and PowerShell 7. Rustup uses the toolchain in `rust-toolchain.toml`. Cargo fetches the pinned Pageframe revision from GitHub.
-
-Build the frontend before running Cargo. The Windows executable embeds the resulting HTML, CSS and JavaScript, and Pageframe renders the interface.
+Requires 64-bit Windows, rustup (uses `rust-toolchain.toml`), Visual Studio C++ build tools + Windows SDK, Node.js 24, and PowerShell 7. Build the frontend first so Cargo can embed it into the Pageframe UI binary:
 
 ```powershell
 npm ci
@@ -48,14 +47,14 @@ cargo build --locked
 cargo test --workspace --all-targets --locked
 ```
 
-Install [NSIS](https://nsis.sourceforge.io) before building the portable zip and installer.
+With [NSIS](https://nsis.sourceforge.io) installed, build the portable zip, installer, SHA-256 files, and integrity manifest into `release\`:
 
 ```powershell
 .\build.ps1 -Release -RequireInstaller
 ```
 
-The packages, SHA-256 files and integrity manifest go in `release\`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full local checks.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks.
 
 ## License
 
-GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE).
