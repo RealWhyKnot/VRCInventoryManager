@@ -208,8 +208,8 @@ impl FileLog {
     }
 }
 
-impl<S: Subscriber> Layer<S> for FileLog {
-    fn on_event(&self, event: &Event<'_>, _context: Context<'_, S>) {
+impl<Sub: Subscriber> Layer<Sub> for FileLog {
+    fn on_event(&self, event: &Event<'_>, _context: Context<'_, Sub>) {
         let mut message = Message::default();
         event.record(&mut message);
         let line = event_line(*event.metadata().level(), &message.0);

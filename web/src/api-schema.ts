@@ -20,7 +20,7 @@ function isNullableNumber(value: unknown): value is number | null {
   return value === null || isNumber(value);
 }
 
-function isArray<T>(value: unknown, check: (item: unknown) => item is T): value is T[] {
+function isArray<Item>(value: unknown, check: (item: unknown) => item is Item): value is Item[] {
   return Array.isArray(value) && value.every(check);
 }
 

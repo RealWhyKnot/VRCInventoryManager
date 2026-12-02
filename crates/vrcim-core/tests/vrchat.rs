@@ -34,7 +34,8 @@ struct TestServer {
 
 #[derive(Deserialize)]
 struct FilesQuery {
-    n: usize,
+    #[serde(rename = "n")]
+    count: usize,
     offset: usize,
     tag: String,
 }
@@ -67,7 +68,7 @@ async fn files(
     State(requests): State<Arc<Mutex<Requests>>>,
     Query(query): Query<FilesQuery>,
 ) -> impl IntoResponse {
-    assert_eq!(query.n, 100);
+    assert_eq!(query.count, 100);
     requests
         .lock()
         .expect("no test handler panicked")

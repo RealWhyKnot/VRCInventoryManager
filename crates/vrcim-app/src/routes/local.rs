@@ -45,13 +45,13 @@ struct AssetFilter {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LocalAssetView<'a> {
-    id: &'a str,
-    name: &'a str,
-    path: &'a Path,
-    relative_dir: &'a str,
-    bucket: &'a str,
-    ext: &'a str,
+struct LocalAssetView<'asset> {
+    id: &'asset str,
+    name: &'asset str,
+    path: &'asset Path,
+    relative_dir: &'asset str,
+    bucket: &'asset str,
+    ext: &'asset str,
     size_bytes: u64,
     size_text: String,
     modified_ms: i64,
@@ -62,15 +62,15 @@ struct LocalAssetView<'a> {
     is_sprite_sheet: bool,
     frames: Option<u32>,
     fps: Option<u32>,
-    animation_style: &'a str,
-    loop_style: &'a str,
+    animation_style: &'asset str,
+    loop_style: &'asset str,
     thumb_url: String,
     preview_url: String,
     sprite_sheet_url: Option<String>,
 }
 
-impl<'a> From<&'a LocalAsset> for LocalAssetView<'a> {
-    fn from(asset: &'a LocalAsset) -> Self {
+impl<'asset> From<&'asset LocalAsset> for LocalAssetView<'asset> {
+    fn from(asset: &'asset LocalAsset) -> Self {
         Self {
             id: &asset.id,
             name: &asset.name,

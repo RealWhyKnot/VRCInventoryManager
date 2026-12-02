@@ -482,9 +482,9 @@ fn valid_image_path(path: &Path) -> bool {
         })
 }
 
-pub(crate) struct Operation<'a> {
-    app: &'a AppState,
-    _guard: MutexGuard<'a, ()>,
+pub(crate) struct Operation<'app> {
+    app: &'app AppState,
+    _guard: MutexGuard<'app, ()>,
 }
 
 impl Drop for Operation<'_> {

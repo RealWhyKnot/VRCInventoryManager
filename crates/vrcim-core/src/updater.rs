@@ -238,7 +238,10 @@ impl Updater {
         Ok(offer.cloned())
     }
 
-    fn assets<'a>(&self, release: &'a Release) -> Option<(&'a ReleaseAsset, &'a ReleaseAsset)> {
+    fn assets<'rel>(
+        &self,
+        release: &'rel Release,
+    ) -> Option<(&'rel ReleaseAsset, &'rel ReleaseAsset)> {
         if release.tag.contains(['/', '\\', ':']) {
             return None;
         }

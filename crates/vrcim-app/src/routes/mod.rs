@@ -45,7 +45,7 @@ pub(crate) fn router(app: App) -> Router {
         .with_state(app)
 }
 
-pub(crate) type ApiResult<T> = Result<T, ApiError>;
+pub(crate) type ApiResult<Value> = Result<Value, ApiError>;
 
 #[derive(Debug)]
 pub(crate) struct ApiError {
@@ -163,10 +163,10 @@ async fn snapshot(State(app): State<App>) -> Json<Snapshot> {
     Json(app.snapshot())
 }
 
-async fn image_work<T: Send + 'static>(
+async fn image_work<Value: Send + 'static>(
     app: &App,
-    work: impl FnOnce() -> Result<T> + Send + 'static,
-) -> ApiResult<T> {
+    work: impl FnOnce() -> Result<Value> + Send + 'static,
+) -> ApiResult<Value> {
     let _permit = app
         .image_gate
         .acquire()
@@ -201,7 +201,9 @@ enum SkippedUpdatePatch {
     Replace(Option<String>),
 }
 
-fn replacement<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SkippedUpdatePatch, D::Error> {
+fn replacement<'de, Input: Deserializer<'de>>(
+    deserializer: Input,
+) -> Result<SkippedUpdatePatch, Input::Error> {
     Option::deserialize(deserializer).map(SkippedUpdatePatch::Replace)
 }
 

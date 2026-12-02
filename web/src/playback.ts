@@ -108,11 +108,11 @@ async function gifAnimation(item: PreviewItem, url: string, signal: AbortSignal)
     const top = Math.min(height, Math.ceil((dims.top * height) / sourceHeight));
     const right = Math.min(width, Math.ceil(((dims.left + dims.width) * width) / sourceWidth));
     const bottom = Math.min(height, Math.ceil(((dims.top + dims.height) * height) / sourceHeight));
-    for (let y = top; y < bottom; y++) {
-      const row = (Math.floor((y * sourceHeight) / height) - dims.top) * dims.width;
-      for (let x = left; x < right; x++) {
-        const input = (row + Math.floor((x * sourceWidth) / width) - dims.left) * 4;
-        if (patch[input + 3]) pixels.set(patch.subarray(input, input + 4), (y * width + x) * 4);
+    for (let destY = top; destY < bottom; destY++) {
+      const row = (Math.floor((destY * sourceHeight) / height) - dims.top) * dims.width;
+      for (let destX = left; destX < right; destX++) {
+        const input = (row + Math.floor((destX * sourceWidth) / width) - dims.left) * 4;
+        if (patch[input + 3]) pixels.set(patch.subarray(input, input + 4), (destY * width + destX) * 4);
       }
     }
     rendered.push({
@@ -121,7 +121,7 @@ async function gifAnimation(item: PreviewItem, url: string, signal: AbortSignal)
     });
     if (previous) pixels.set(previous);
     else if (disposalType === 2) {
-      for (let y = top; y < bottom; y++) pixels.fill(0, (y * width + left) * 4, (y * width + right) * 4);
+      for (let destY = top; destY < bottom; destY++) pixels.fill(0, (destY * width + left) * 4, (destY * width + right) * 4);
     }
   }
   const duration = rendered.reduce((sum, frame) => sum + frame.delay, 0);

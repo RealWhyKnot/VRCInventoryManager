@@ -1,7 +1,11 @@
 type Attribute = string | number | boolean | null | undefined;
 type Child = Node | string | number | null | undefined | false | readonly Child[];
 
-export function element<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, Attribute> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+export function element<Tag extends keyof HTMLElementTagNameMap>(
+  tag: Tag,
+  attrs: Record<string, Attribute> = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[Tag] {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(attrs)) {
     if (value !== null && value !== undefined && value !== false) {
@@ -19,7 +23,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Re
 }
 
 export function byId(id: string): HTMLElement;
-export function byId<T extends HTMLElement>(id: string, kind: new () => T): T;
+export function byId<NodeType extends HTMLElement>(id: string, kind: new () => NodeType): NodeType;
 export function byId(id: string, kind: new () => HTMLElement = HTMLElement): HTMLElement {
   const node = document.getElementById(id);
   if (!(node instanceof kind)) throw new Error(`Missing element: ${id}`);
