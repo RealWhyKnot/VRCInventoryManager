@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **deps:** Bump lru from 0.18.5 to 0.19.2 (4c8855f)
+
 ### Fixed
 
 - **deps:** Bump yanked sha2 to 0.11.3 (7bcd8ba)
