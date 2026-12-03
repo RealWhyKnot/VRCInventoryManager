@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Pin Pageframe to v0.1.0 (6823e65)
+
+### Changed
+
 - **deps:** Ignore typescript >=6.1.0 (b4e2a8b)
 
 ### Changed
