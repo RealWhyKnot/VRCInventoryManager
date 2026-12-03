@@ -5,6 +5,7 @@
   <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RealWhyKnot/VRCInventoryManager?label=release&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
   <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RealWhyKnot/VRCInventoryManager/total?label=downloads&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/platform-windows%20x64-2dd4bf?style=flat-square&labelColor=0f1419">
+  <a href="https://github.com/RealWhyKnot/Pageframe"><img alt="Powered by Pageframe" src="https://img.shields.io/badge/powered%20by-Pageframe-2dd4bf?style=flat-square&labelColor=0f1419"></a>
   <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-2dd4bf?style=flat-square&labelColor=0f1419"></a>
 </p>
 
@@ -15,7 +16,7 @@
   <a href=".github/SECURITY.md">Security</a>
 </p>
 
-Browse your VRChat screenshots, preview how stickers and emoji will look before uploading, and manage or delete uploads already on your account.
+Browse your VRChat screenshots, preview how stickers and emoji will look before uploading, and manage or delete uploads already on your account. The desktop UI renders natively with [Pageframe](https://github.com/RealWhyKnot/Pageframe).
 
 ## Install
 
