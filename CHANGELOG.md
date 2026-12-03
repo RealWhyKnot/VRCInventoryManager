@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Ignore typescript >=6.1.0 (b4e2a8b)
+
+### Changed
+
 - **deps:** Bump pin-project-lite (6580a60)
 
 ### Changed
