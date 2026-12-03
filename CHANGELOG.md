@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump pin-project-lite (6580a60)
+
+### Changed
+
 - **deps:** Bump base64 from 0.22.1 to 0.23.1 (a540aaf)
 
 ### Changed
