@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump @types/node from 22.20.7 to 26.6.11 (d23ae4f)
+
+### Changed
+
 - **deps-dev:** Bump eslint-config-prettier from 10.1.8 to 10.1.9 (95a1591)
 
 ### Changed
