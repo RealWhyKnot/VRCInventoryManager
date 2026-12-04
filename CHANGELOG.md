@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump eslint from 10.15.0 to 10.16.0 (9d938e1)
+
+### Changed
+
 - **deps-dev:** Bump @types/node from 22.20.7 to 26.6.11 (d23ae4f)
 
 ### Changed
