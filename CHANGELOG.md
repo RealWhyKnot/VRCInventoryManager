@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump rusqlite from 0.42.0 to 0.43.0 (9157f58)
+
+### Changed
+
 - **deps-dev:** Bump eslint from 10.15.0 to 10.16.0 (9d938e1)
 
 ### Changed
