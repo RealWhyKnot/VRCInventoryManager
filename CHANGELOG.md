@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump stylelint from 18.0.0 to 18.1.0 (7f27162)
+
+### Changed
+
 - **deps:** Bump rusqlite from 0.42.0 to 0.43.0 (9157f58)
 
 ### Changed
