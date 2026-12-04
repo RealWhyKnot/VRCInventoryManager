@@ -1,6 +1,6 @@
 import { isRecord } from "./api-schema";
 import { type RootKind } from "./api";
-import { byId, element, type Icon } from "./dom";
+import { byId, element } from "./dom";
 import { remoteFilters, sources, type RemoteFilter } from "./library";
 import { Player } from "./playback";
 
@@ -17,13 +17,13 @@ type Preferences = {
   customRoot?: string;
 };
 
-export const backdrops: readonly [Backdrop, string, Icon][] = [
-  ["checker", "Checkerboard", "grid"],
-  ["dark", "Dark", "dark"],
-  ["light", "Light", "light"],
+export const backdrops: readonly [Backdrop, string][] = [
+  ["checker", "Checker"],
+  ["dark", "Dark"],
+  ["light", "Light"],
 ];
 
-export const pageSize = 48;
+export const pageSize = 96;
 
 export const defaultCounts = {
   stickers: 0,

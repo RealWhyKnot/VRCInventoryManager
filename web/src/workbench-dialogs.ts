@@ -1,31 +1,37 @@
 import { nonEmpty } from "./format";
 import { logFailure, api, type RemoteItem, type UpdateAction } from "./api";
-import { button, byId, element, icon, setContents, thumbnail, type Icon } from "./dom";
+import { button, byId, element, icon, setContents, thumbnail } from "./dom";
 import { pathText, remoteKindLabel } from "./library";
 import type { Workbench } from "./workbench";
 import { type Operation, settingsDialog, deleteDialog, updateDialog, errorText, detail } from "./workbench-shared";
 
+export function closeDialog(dialog: HTMLDialogElement): void {
+  if (dialog.open) dialog.close();
+}
+
 export function openSettings(this: Workbench): void {
   this.operationError = "";
+  this.settingsNotice = "";
   this.renderSettings();
   this.showDialog(settingsDialog);
 }
 
 export function showDialog(this: Workbench, dialog: HTMLDialogElement): void {
   byId("drop-zone").hidden = true;
-  dialog.showModal();
+  byId("workbench").removeAttribute("data-dropping");
+  if (!dialog.open) dialog.showModal();
 }
 
-export function dialogHeading(this: Workbench, id: string, title: string, glyph: Icon, dialog: HTMLDialogElement): HTMLElement {
+export function dialogHeading(this: Workbench, id: string, title: string, dialog: HTMLDialogElement): HTMLElement {
   return element(
     "div",
     { class: "dialog-head" },
-    element("span", { class: "dialog-emblem" }, icon(glyph)),
-    element("h1", { id }, title),
-    button("Close", "close", () => dialog.close(), {
+    element("h2", { id }, title),
+    button("Close", "close", () => closeDialog(dialog), {
       iconOnly: true,
+      class: "ghost-button",
       key: "close-dialog",
-      blocked: (dialog === updateDialog && this.busy === "update") || (dialog === deleteDialog && this.busy === "delete"),
+      blocked: (dialog === updateDialog && this.isUpdateBusy) || (dialog === deleteDialog && this.isDeleting),
     })
   );
 }
@@ -38,13 +44,13 @@ export function renderSettings(this: Workbench): void {
     type: "checkbox",
     role: "switch",
     checked: isChecked,
-    "aria-disabled": this.isBlocked ? "true" : undefined,
+    "aria-disabled": this.hasAnyBusy ? "true" : undefined,
     "data-key": "update-check",
     autofocus: true,
   });
   update.checked = isChecked;
   update.addEventListener("click", (event) => {
-    if (this.isBlocked) event.preventDefault();
+    if (this.hasAnyBusy) event.preventDefault();
   });
   update.addEventListener("change", () => {
     const isNext = update.checked;
@@ -53,20 +59,56 @@ export function renderSettings(this: Workbench): void {
       await this.loadState();
     }).catch(() => logFailure("Background workbench-dialogs operation failed"));
   });
-  const root = nonEmpty(state?.localRoot) ?? "No folder selected";
+  const root = nonEmpty(state?.localRoot);
+  const skipped = nonEmpty(state?.settings.skippedUpdate);
+  const status = this.dialogStatus("settings", "update", "browse");
+  const feedback = status.length ? status : this.settingsNotice ? [element("p", { class: "settings-note", role: "status" }, this.settingsNotice)] : [];
   setContents(
     settingsDialog,
-    this.dialogHeading("settings-title", "Settings", "settings", settingsDialog),
+    this.dialogHeading("settings-title", "Settings", settingsDialog),
     element(
       "div",
       { class: "dialog-body" },
       element(
+        "div",
+        { class: "settings-section" },
+        element("span", { class: "settings-label" }, "Local folder"),
+        element(
+          "div",
+          { class: "settings-folder-row" },
+          element(
+            "span",
+            { class: "settings-path", title: root ?? "" },
+            element("span", { class: "truncate" }, root ? pathText(root, 44) : "No folder selected")
+          ),
+          button(this.working("browse", "Browse…"), "open", () => this.browse(), {
+            disabled: this.hasAnyBusy,
+            key: "settings-browse",
+          }),
+          button(
+            "Open folder",
+            "external",
+            () => {
+              if (!root) return;
+              this.settingsNotice = "";
+              void api.openExternal({ revealPath: root }).catch((error: unknown) => {
+                this.operationError = errorText(error);
+                this.renderSettings();
+              });
+            },
+            {
+              disabled: !root,
+              key: "settings-open-folder",
+            }
+          )
+        )
+      ),
+      element(
         "dl",
         { class: "settings-details" },
-        detail("Local folder", pathText(root), root),
-        detail("VRCX", nonEmpty(state?.vrcxVersion) ?? "Version unavailable"),
+        detail("VRCX", nonEmpty(state?.vrcxVersion) ?? "Not detected"),
         detail("VRChat", this.isConnected ? (nonEmpty(state?.user?.displayName) ?? "Connected") : "Disconnected"),
-        detail("App version", nonEmpty(state?.version) ?? "Version unavailable")
+        detail("App version", nonEmpty(state?.version) ?? "Unknown")
       ),
       element(
         "label",
@@ -75,18 +117,41 @@ export function renderSettings(this: Workbench): void {
         element("span", { class: "switch-track", "aria-hidden": "true" }, element("span", { class: "switch-knob" })),
         element("span", {}, "Check for updates on startup")
       ),
-      ...this.dialogStatus("settings", "update")
+      skipped
+        ? element(
+            "div",
+            { class: "skipped-row" },
+            element("span", { class: "skipped-info" }, "Skipped version", element("span", { class: "version numeric" }, skipped)),
+            button("Clear", null, () => this.clearSkippedUpdate(), {
+              disabled: this.hasAnyBusy,
+              key: "clear-skipped-update",
+            })
+          )
+        : null,
+      ...feedback
     ),
     element(
       "div",
       { class: "dialog-actions" },
-      button(this.working("update", "Check now"), "refresh", () => this.checkForUpdate(), { blocked: this.isBlocked, key: "check-now" }),
-      button("Done", null, () => settingsDialog.close(), {
+      button(this.working("update", "Check now"), "refresh", () => this.checkForUpdate(), {
+        blocked: this.hasAnyBusy,
+        key: "check-now",
+      }),
+      button("Done", null, () => closeDialog(settingsDialog), {
         class: "primary-button",
         key: "done",
       })
     )
   );
+}
+
+export function clearSkippedUpdate(this: Workbench): void {
+  void this.operate("settings", "Clearing skipped version…", async () => {
+    await api.settings({ skippedUpdate: null });
+    await this.loadState();
+    if (settingsDialog.open) this.settingsNotice = "Skipped update cleared.";
+    else this.toast("Skipped update cleared.");
+  }).catch(() => logFailure("Background workbench-dialogs operation failed"));
 }
 
 export function checkForUpdate(this: Workbench): void {
@@ -95,8 +160,12 @@ export function checkForUpdate(this: Workbench): void {
     await this.loadState();
     if (this.state?.updateOffer) {
       this.seenOffer = "";
-      settingsDialog.close();
-    } else this.toast("You’re up to date");
+      closeDialog(settingsDialog);
+    } else if (settingsDialog.open) {
+      this.settingsNotice = "You’re up to date.";
+    } else {
+      this.toast("You’re up to date.");
+    }
   }).catch(() => logFailure("Background workbench-dialogs operation failed"));
 }
 
@@ -110,14 +179,14 @@ export function openDelete(this: Workbench, item: RemoteItem): void {
 export function renderDelete(this: Workbench): void {
   const item = this.pendingDelete;
   if (!item) return;
-  const cancel = button("Cancel", null, () => deleteDialog.close(), {
+  const cancel = button("Cancel", null, () => closeDialog(deleteDialog), {
     key: "cancel-delete",
-    blocked: this.busy === "delete",
+    blocked: this.isDeleting,
   });
   cancel.setAttribute("autofocus", "");
   setContents(
     deleteDialog,
-    this.dialogHeading("delete-title", "Delete remote file?", "trash", deleteDialog),
+    this.dialogHeading("delete-title", "Delete from VRChat?", deleteDialog),
     element(
       "div",
       { class: "dialog-body" },
@@ -140,13 +209,13 @@ export function renderDelete(this: Workbench): void {
       { class: "dialog-actions" },
       cancel,
       button(
-        this.working("delete", "Delete remote file"),
+        this.working("delete", "Delete from VRChat"),
         "trash",
         () => {
           void this.operate("delete", "Deleting…", async () => {
             await api.deleteRemote(item.id);
-            deleteDialog.close();
-            this.toast("Deleted remote file");
+            closeDialog(deleteDialog);
+            this.toast("Deleted from VRChat");
             await this.loadState();
             await this.loadRemote();
             if (!document.activeElement || document.activeElement === document.body) {
@@ -156,7 +225,7 @@ export function renderDelete(this: Workbench): void {
         },
         {
           class: "danger-primary",
-          blocked: this.isBlocked,
+          blocked: this.hasAnyBusy,
           key: "confirm-delete",
         }
       )
@@ -166,7 +235,7 @@ export function renderDelete(this: Workbench): void {
 
 export function offerUpdate(this: Workbench): void {
   const offer = this.state?.updateOffer;
-  if (!offer || this.busy || settingsDialog.open || deleteDialog.open || updateDialog.open || this.seenOffer === offer.tag) return;
+  if (!offer || this.hasAnyBusy || settingsDialog.open || deleteDialog.open || updateDialog.open || this.seenOffer === offer.tag) return;
   this.seenOffer = offer.tag;
   this.currentOffer = offer;
   this.renderUpdate();
@@ -178,12 +247,42 @@ export function renderUpdate(this: Workbench): void {
   if (!offer) return;
   const later = button("Later", null, () => this.updateAction("later"), {
     key: "update-later",
-    blocked: this.isBlocked,
+    blocked: this.hasAnyBusy,
   });
   later.setAttribute("autofocus", "");
+  const percent = this.updateProgress;
+  let progressBlock: HTMLElement | null = null;
+  if (this.isUpdateBusy) {
+    const fill = element("span", { class: "update-progress-fill" });
+    if (percent !== null) fill.style.setProperty("--update-progress", `${percent}%`);
+    const track = element(
+      "div",
+      {
+        class: "update-progress-track",
+        role: "progressbar",
+        "aria-label": "Update download progress",
+        "aria-valuemin": "0",
+        "aria-valuemax": "100",
+        "aria-valuenow": percent !== null ? String(percent) : undefined,
+        "data-indeterminate": percent === null ? "true" : undefined,
+      },
+      fill
+    );
+    progressBlock = element(
+      "div",
+      { class: "update-progress", role: "status" },
+      element(
+        "div",
+        { class: "update-progress-row" },
+        element("span", {}, this.activeOps.get("update") ?? "Downloading update…"),
+        element("span", { class: "update-progress-percent numeric" }, percent !== null ? `${percent}%` : "Preparing…")
+      ),
+      track
+    );
+  }
   setContents(
     updateDialog,
-    this.dialogHeading("update-title", "Update available", "download", updateDialog),
+    this.dialogHeading("update-title", "Update available", updateDialog),
     element(
       "div",
       { class: "dialog-body" },
@@ -193,7 +292,7 @@ export function renderUpdate(this: Workbench): void {
         element("span", { class: "version numeric" }, offer.version),
         offer.isBeta ? element("span", { class: "remote-tag tag-animated" }, "Beta") : null,
         button(
-          "Read release notes",
+          "Release notes",
           "external",
           () => {
             void api.openExternal({ url: offer.htmlUrl }).catch((error: unknown) => {
@@ -204,36 +303,39 @@ export function renderUpdate(this: Workbench): void {
           { key: "release-notes" }
         )
       ),
-      ...this.dialogStatus("update")
+      progressBlock,
+      this.operationError ? element("p", { class: "dialog-error", role: "alert" }, this.operationError) : null
     ),
     element(
       "div",
       { class: "dialog-actions" },
       later,
-      button("Skip version", null, () => this.updateAction("skip"), {
+      button("Skip this version", null, () => this.updateAction("skip"), {
         key: "update-skip",
-        blocked: this.isBlocked,
+        blocked: this.hasAnyBusy,
       }),
       button(this.working("update", "Update now"), "download", () => this.updateAction("install"), {
         class: "primary-button",
         key: "update-install",
-        blocked: this.isBlocked,
+        blocked: this.hasAnyBusy,
       })
     )
   );
 }
 
 export function updateAction(this: Workbench, action: UpdateAction): void {
-  void this.operate("update", action === "install" ? "Updating app…" : "Saving update choice…", async () => {
+  void this.operate("update", action === "install" ? "Downloading update…" : "Saving update choice…", async () => {
     await api.update(action);
-    updateDialog.close();
+    closeDialog(updateDialog);
     await this.loadState();
   }).catch(() => logFailure("Background workbench-dialogs operation failed"));
 }
 
 export function dialogStatus(this: Workbench, ...operations: Operation[]): HTMLElement[] {
   if (this.operationError) return [element("p", { class: "dialog-error", role: "alert" }, this.operationError)];
-  if (this.busy && operations.includes(this.busy) && this.isBusyVisible) return [element("p", { class: "dock-note", role: "status" }, this.busyLabel)];
+  for (const op of operations) {
+    if (this.visibleOps.has(op)) return [element("p", { class: "dock-note", role: "status" }, this.activeOps.get(op) ?? "Working…")];
+  }
   return [];
 }
 
@@ -250,6 +352,7 @@ export function toast(this: Workbench, message: string, type: "success" | "error
     element("span", { title: message }, message),
     button("Dismiss notification", "close", () => item.remove(), {
       iconOnly: true,
+      class: "ghost-button",
     })
   );
   stack.append(item);

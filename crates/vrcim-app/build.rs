@@ -37,7 +37,13 @@ fn main() -> io::Result<()> {
     println!("cargo:rustc-env=VRCIM_VERSION={version}");
 
     let mut assets = Vec::new();
-    for name in ["index.html", "app.css", "app.js"] {
+    for name in [
+        "index.html",
+        "app.css",
+        "app.js",
+        "favicon.png",
+        "favicon.ico",
+    ] {
         if !web.join(name).is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,

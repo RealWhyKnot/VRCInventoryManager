@@ -159,12 +159,14 @@ export class Player {
   private index = 0;
   private direction = 1;
   private loop: LoopStyle = "linear";
+  private fpsOverride: number | null = null;
   private timer: number | null = null;
   private isPlaying = false;
   private playButton: HTMLButtonElement | null = null;
   private loopButton: HTMLButtonElement | null = null;
   private readout: HTMLElement | null = null;
-  private progress: HTMLElement | null = null;
+  private scrubber: HTMLInputElement | null = null;
+  private onLoopChange: ((loop: LoopStyle) => void) | null = null;
 
   private readonly surface: HTMLElement;
   private readonly controls: HTMLElement;
@@ -175,28 +177,48 @@ export class Player {
     this.controls = controls;
   }
 
+  setLoopListener(listener: (loop: LoopStyle) => void): void {
+    this.onLoopChange = listener;
+  }
+
   clear(): void {
     this.token++;
     this.request?.abort();
     this.request = null;
     this.stopTimer();
     this.animation = null;
+    this.fpsOverride = null;
     this.isPlaying = false;
     this.playButton = this.loopButton = null;
-    this.progress = this.readout = null;
+    this.scrubber = null;
+    this.readout = null;
     this.surface.replaceChildren();
-    this.controls.replaceChildren(element("span", { class: "transport-idle" }, icon("film"), "No preview selected"));
+    this.controls.replaceChildren();
+    this.controls.hidden = true;
   }
 
-  setLoop(loop: LoopStyle): void {
+  setLoop(loop: LoopStyle, shouldNotify = false): void {
     this.loop = loop;
     this.direction = 1;
     if (this.loopButton) {
       this.loopButton.setAttribute("aria-pressed", String(loop === "pingpong"));
-      this.loopButton.replaceChildren(
-        icon(loop === "pingpong" ? "ping" : "loop"),
-        element("span", { class: "button-label" }, loop === "pingpong" ? "Ping-pong" : "Linear")
-      );
+      const label = loop === "pingpong" ? "Ping-pong" : "Linear";
+      this.loopButton.title = `Loop mode: ${label}`;
+      this.loopButton.setAttribute("aria-label", `Loop mode: ${label}`);
+      this.loopButton.replaceChildren(icon(loop === "pingpong" ? "ping" : "loop"), element("span", { class: "button-label" }, label));
+    }
+    if (shouldNotify) this.onLoopChange?.(loop);
+  }
+
+  setFpsOverride(fps: number | null): void {
+    const next = fps !== null && Number.isFinite(fps) && fps >= 1 && fps <= 64 ? Math.round(fps) : null;
+    if (this.fpsOverride === next) return;
+    this.fpsOverride = next;
+    if (!this.animation) return;
+    this.renderFrame();
+    if (this.isPlaying) {
+      this.stopTimer();
+      this.scheduleFrame();
     }
   }
 
@@ -217,7 +239,6 @@ export class Player {
     this.loop = asset?.loopStyle?.toLowerCase() === "pingpong" ? "pingpong" : "linear";
     const loading = element("span", { class: "preview-status", role: "status" }, "Loading preview…");
     this.surface.replaceChildren(loading);
-    this.controls.replaceChildren();
     try {
       let animation: Animation | null = null;
       if (isGif) {
@@ -243,7 +264,7 @@ export class Player {
         this.surface.replaceChildren(animation.canvas);
         this.mountTransport();
         this.renderFrame();
-        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) this.toggle();
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) this.setPlaying(true);
         return;
       }
       const image = await loadImage(url);
@@ -251,46 +272,89 @@ export class Player {
       image.className = "preview-media";
       image.alt = name;
       this.surface.replaceChildren(image);
-      this.controls.replaceChildren(element("span", { class: "transport-idle" }, icon(isGif ? "film" : "image"), isGif ? "GIF preview" : "Still image"));
+      this.controls.hidden = true;
     } catch {
       if (token !== this.token) return;
       logFailure(`${item.source} preview failed`);
-      this.surface.replaceChildren(element("span", { class: "preview-status", role: "status" }, "Preview unavailable"));
-      this.controls.replaceChildren(element("span", { class: "transport-idle" }, icon("warning"), "Couldn’t open preview"));
+      this.surface.replaceChildren(element("span", { class: "preview-status", role: "status" }, "Couldn’t load preview"));
+      this.controls.hidden = true;
     }
   }
 
   private mountTransport(): void {
-    this.playButton = button("Play preview", "play", () => this.toggle(), {
+    const animation = this.animation;
+    if (!animation) return;
+    this.playButton = button("Play preview", "play", () => this.setPlaying(!this.isPlaying), {
       iconOnly: true,
     });
+    const prevButton = button("Previous frame", "prev", () => this.stepFrame(-1), {
+      iconOnly: true,
+      class: "ghost-button",
+    });
+    const nextButton = button("Next frame", "next", () => this.stepFrame(1), {
+      iconOnly: true,
+      class: "ghost-button",
+    });
+    const scrubber = element("input", {
+      type: "range",
+      class: "frame-scrubber",
+      min: "1",
+      max: String(animation.frames),
+      value: "1",
+      "aria-label": "Animation frame",
+    });
+    scrubber.addEventListener("input", () => {
+      const value = Number(scrubber.value);
+      if (!Number.isFinite(value)) return;
+      this.seekFrame(value - 1);
+    });
+    this.scrubber = scrubber;
     this.readout = element("span", { class: "frame-count numeric" });
-    this.progress = element("span", { class: "frame-progress-fill" });
-    this.loopButton = button("Ping-pong preview", "loop", () => this.setLoop(this.loop === "linear" ? "pingpong" : "linear"), {
+    this.loopButton = button("Linear", "loop", () => this.setLoop(this.loop === "linear" ? "pingpong" : "linear", true), {
       pressed: false,
       class: "preview-loop",
     });
     this.setLoop(this.loop);
     this.controls.replaceChildren(
-      this.playButton,
+      element("div", { class: "transport-steps" }, this.playButton, prevButton, nextButton),
+      scrubber,
       this.readout,
-      element("span", { class: "frame-progress", "aria-hidden": "true" }, this.progress),
       this.loopButton
     );
+    this.controls.hidden = false;
+  }
+
+  private stepFrame(delta: number): void {
+    const animation = this.animation;
+    if (!animation) return;
+    this.setPlaying(false);
+    this.index = (this.index + delta + animation.frames) % animation.frames;
+    this.renderFrame();
+  }
+
+  private seekFrame(targetIndex: number): void {
+    const animation = this.animation;
+    if (!animation) return;
+    this.setPlaying(false);
+    this.index = Math.min(animation.frames - 1, Math.max(0, Math.round(targetIndex)));
+    this.renderFrame();
   }
 
   private renderFrame(): void {
     const animation = this.animation;
-    if (!animation || !this.readout || !this.progress) return;
+    if (!animation || !this.readout || !this.scrubber) return;
     animation.draw(this.index);
-    const fps = decimalText(animation.fps);
-    this.readout.textContent = `Frame ${this.index + 1} / ${animation.frames} · ${fps} fps`;
-    this.progress.style.setProperty("--frame-progress", `${((this.index + 1) / animation.frames) * 100}%`);
+    const fps = decimalText(this.fpsOverride ?? animation.fps);
+    const current = this.index + 1;
+    this.readout.textContent = `${current} / ${animation.frames} · ${fps} fps`;
+    this.readout.setAttribute("aria-label", `Frame ${current} of ${animation.frames}, ${fps} fps`);
+    this.scrubber.value = String(current);
+    this.scrubber.setAttribute("aria-valuetext", `Frame ${current} of ${animation.frames}`);
   }
 
-  private toggle(): void {
+  private setPlaying(isNextPlaying: boolean): void {
     if (!this.animation || !this.playButton) return;
-    this.isPlaying = !this.isPlaying;
+    this.isPlaying = isNextPlaying;
     const label = this.isPlaying ? "Pause preview" : "Play preview";
     this.playButton.title = label;
     this.playButton.setAttribute("aria-label", label);
@@ -302,6 +366,7 @@ export class Player {
   private scheduleFrame(): void {
     const animation = this.animation;
     if (!animation || !this.isPlaying) return;
+    const delay = this.fpsOverride !== null ? 1000 / this.fpsOverride : animation.delay(this.index);
     this.timer = window.setTimeout(
       () => {
         if (this.loop === "linear") this.index = (this.index + 1) % animation.frames;
@@ -313,7 +378,7 @@ export class Player {
         this.renderFrame();
         this.scheduleFrame();
       },
-      Math.max(16, animation.delay(this.index))
+      Math.max(16, delay)
     );
   }
 

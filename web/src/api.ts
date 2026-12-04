@@ -200,7 +200,8 @@ export const api = {
   refreshRemote: () => request("/api/remote/refresh", isResult, "POST", {}),
   upload: (options: UploadOptions) => request("/api/upload", isResult, "POST", options),
   deleteRemote: (id: string) => request(`/api/remote/${encodeURIComponent(id)}`, isResult, "DELETE"),
-  settings: (settings: { includeSubfolders?: boolean; updateCheck?: boolean }) => request("/api/settings", isState, "POST", settings),
+  settings: (settings: { includeSubfolders?: boolean; updateCheck?: boolean; skippedUpdate?: string | null }) =>
+    request("/api/settings", isState, "POST", settings),
   update: (action: UpdateAction) => request("/api/update/action", isResult, "POST", { action }),
   openExternal: (target: { url?: string; revealPath?: string }) => request("/api/system/open-external", isResult, "POST", target),
 };
