@@ -182,12 +182,12 @@ function Assert-Ascii {
     $lineNumber = 0
     foreach ($line in ($Text -split "`r?`n")) {
         $lineNumber++
-        for ($i = 0; $i -lt $line.Length; $i++) {
-            $code = [int][char]$line[$i]
+        for ($index = 0; $index -lt $line.Length; $index++) {
+            $code = [int][char]$line[$index]
             $allowed = ($code -ge 0x20 -and $code -le 0x7E) -or $code -eq 9
             if (-not $allowed) {
                 $hexCode = '{0:X4}' -f $code
-                throw "Non-ASCII character U+$hexCode in release body at line $lineNumber, column $($i + 1)."
+                throw "Non-ASCII character U+$hexCode in release body at line $lineNumber, column $($index + 1)."
             }
         }
     }
