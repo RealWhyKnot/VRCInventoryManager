@@ -1,27 +1,68 @@
-import { nonEmpty, numberText } from "./format";
-import { logFailure, api, type LocalAsset, type UploadKind } from "./api";
-import { button, byId, element, emptyState, icon, setContents, type Icon } from "./dom";
-import { animationStyles, formatExt, formatSize, pathText, remoteKindLabel } from "./library";
+import { dateText, nonEmpty, numberText } from "./format";
+import { logFailure, api, type LocalAsset, type UploadKind, type UploadOptions } from "./api";
+import { button, byId, element, setContents, type Icon } from "./dom";
+import { animationStyles, formatExt, formatSize, remoteKindLabel } from "./library";
 import { type PreviewItem } from "./playback";
 import type { Workbench } from "./workbench";
-import { backdrops, replaceMedia, errorText, labelStyle, detail } from "./workbench-shared";
+import { backdrops, replaceMedia, errorText, labelStyle } from "./workbench-shared";
+
+type MetaFact = {
+  text: string;
+  title?: string;
+  isPath?: boolean;
+};
+
+function metaSummary(facts: (MetaFact | null)[]): HTMLElement {
+  const items: HTMLElement[] = [];
+  for (const fact of facts) {
+    if (!fact?.text) continue;
+    items.push(
+      element(
+        "span",
+        {
+          class: fact.isPath ? "meta-fact meta-fact-path" : "meta-fact",
+          title: fact.title ?? (fact.isPath ? fact.text : undefined),
+        },
+        fact.text
+      )
+    );
+  }
+  return element("div", { class: "meta-strip numeric" }, items);
+}
+
+function parseFpsOverride(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Math.round(Number(trimmed));
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 64) return null;
+  return parsed;
+}
+
+function shortcutHint(keys: readonly string[], label: string): HTMLElement {
+  return element(
+    "span",
+    { class: "shortcut-hint" },
+    keys.map((key) => element("kbd", {}, key)),
+    element("span", {}, label)
+  );
+}
 
 export function renderBackdrop(this: Workbench): void {
-  byId("platen").setAttribute("data-backdrop", this.prefs.backdrop);
+  byId("preview-surface").setAttribute("data-backdrop", this.prefs.backdrop);
   setContents(
     byId("backdrops"),
-    ...backdrops.map(([value, label, glyph]) =>
+    ...backdrops.map(([value, label]) =>
       button(
         label,
-        glyph,
+        null,
         () => {
           this.prefs.backdrop = value;
           this.persist();
           this.renderBackdrop();
         },
         {
-          class: "backdrop-choice",
           pressed: value === this.prefs.backdrop,
+          title: `${label} preview background`,
           key: value,
         }
       )
@@ -38,39 +79,64 @@ export function select(this: Workbench, item: PreviewItem | null): void {
       ? item.asset.animationStyle.toLowerCase()
       : "stop";
   this.loop = item && item.source !== "drop" && item.asset.loopStyle?.toLowerCase() === "pingpong" ? "pingpong" : "linear";
+  this.fpsOverride = "";
   this.renderStage();
   for (const changed of [previous, item]) {
     if (!changed || changed.source === "drop") continue;
     const scope = changed.source;
     const container = byId(scope === "local" ? "local-collection" : "remote-collection");
     const key = `${scope}:${changed.asset.id}`;
-    for (const card of container.querySelectorAll<HTMLButtonElement>("[aria-pressed][data-key]")) {
-      if (card.getAttribute("data-key") !== key) continue;
+    for (const option of container.querySelectorAll<HTMLElement>('[role="listitem"][data-key]')) {
+      if (option.getAttribute("data-key") !== key) continue;
       const isSelected = this.selected?.source === scope && this.selectedId === changed.asset.id;
-      card.setAttribute("aria-pressed", String(isSelected));
-      card.closest(".remote-card")?.classList.toggle("remote-selected", isSelected);
+      if (isSelected) option.setAttribute("aria-current", "true");
+      else option.removeAttribute("aria-current");
       break;
     }
   }
 }
 
 export function renderStage(this: Workbench): void {
-  const caption = byId("viewer-caption");
+  const title = byId("stage-title");
+  const sourceLabel = byId("stage-source");
+  const actions = byId("stage-actions");
   const item = this.selected;
   if (item) {
-    const source = item.source === "local" ? "Local file" : item.source === "remote" ? "VRChat" : "Dropped file";
-    const glyph = item.source === "remote" ? "cloud" : "asset";
-    setContents(caption, element("span", { class: "stage-label" }, icon(glyph), source));
+    const name = item.source === "drop" ? item.name : item.asset.name;
+    title.textContent = name;
+    title.title = name;
+    sourceLabel.textContent = item.source === "local" ? "Local" : item.source === "remote" ? "VRChat" : "Dropped";
+    sourceLabel.hidden = false;
+    if (item.source === "local") {
+      const revealPath = item.asset.path;
+      setContents(
+        actions,
+        button(
+          "Reveal in Explorer",
+          "external",
+          () => {
+            void api.openExternal({ revealPath }).catch((error: unknown) => this.toast(errorText(error), "error"));
+          },
+          { iconOnly: true, class: "ghost-button", key: "reveal" }
+        )
+      );
+    } else {
+      actions.replaceChildren();
+    }
     void replaceMedia.show(item).catch(() => logFailure("Background workbench-preview operation failed"));
   } else {
-    caption.replaceChildren();
+    title.textContent = "Preview";
+    title.title = "";
+    sourceLabel.textContent = "";
+    sourceLabel.hidden = true;
+    actions.replaceChildren();
     replaceMedia.clear();
     byId("preview").append(
       element(
         "div",
         { class: "stage-empty" },
-        emptyState("stage", "Select an asset"),
-        element("div", { class: "keyboard-hint" }, element("kbd", {}, "←"), element("kbd", {}, "→"), "Browse files")
+        element("p", { class: "stage-empty-title" }, "No file selected"),
+        element("p", { class: "stage-empty-hint" }, "Select a file or drop images here.")
       )
     );
   }
@@ -80,83 +146,92 @@ export function renderStage(this: Workbench): void {
 export function renderInspector(this: Workbench): void {
   const node = byId("inspector");
   const item = this.selected;
+  node.hidden = false;
   if (!item) {
     setContents(
       node,
-      element("div", { class: "inspector-idle" }, element("span", { class: "inspector-emblem" }, icon("asset")), element("h3", {}, "Asset details"))
+      element(
+        "div",
+        { class: "inspector-idle" },
+        shortcutHint(["Ctrl+F"], "Search"),
+        shortcutHint(["←", "→"], "Browse"),
+        button("Choose folder", "open", () => this.browse(), {
+          disabled: this.hasAnyBusy,
+          key: "idle-browse",
+        })
+      )
     );
     return;
   }
-  const name = item.source === "drop" ? item.name : item.asset.name;
-  const label = element(
-    "div",
-    { class: "inspector-file" },
-    element("span", { class: "inspector-emblem" }, icon(item.source === "remote" ? "cloud" : "asset")),
-    element("h3", { class: "truncate", title: name }, name)
-  );
   if (item.source === "local") {
-    setContents(node, label, this.localInspector(item.asset));
+    setContents(node, ...this.localInspector(item.asset));
   } else if (item.source === "remote") {
     const asset = item.asset;
+    const created = asset.createdAt ? new Date(asset.createdAt) : null;
+    const validDate = created && Number.isFinite(created.getTime()) ? created : null;
+    const frameCount = asset.frames;
+    const isAnimated = frameCount !== null && frameCount > 1;
+    const isRemoteLocked = this.hasAnyBusy || !this.isConnected;
     setContents(
       node,
-      label,
-      element(
-        "dl",
-        { class: "detail-list" },
-        detail("Type", remoteKindLabel(asset)),
-        detail("Status", nonEmpty(asset.status) ?? "Available"),
-        (asset.frames ?? 0) > 1 ? detail("Frames", `${asset.frames} · ${asset.fps ?? 15} fps`) : null,
-        asset.animationStyle ? detail("Animation", labelStyle(asset.animationStyle)) : null
-      ),
+      metaSummary([
+        { text: remoteKindLabel(asset) },
+        { text: nonEmpty(asset.status) ?? "Available" },
+        validDate ? { text: dateText(validDate), title: dateText(validDate, true) } : null,
+        isAnimated ? { text: `${numberText(frameCount)} frames` } : null,
+        isAnimated ? { text: `${numberText(asset.fps ?? 15)}\u00a0fps` } : null,
+        asset.animationStyle ? { text: `Style: ${labelStyle(asset.animationStyle)}` } : null,
+        isAnimated && asset.loopStyle ? { text: `Loop: ${asset.loopStyle.toLowerCase() === "pingpong" ? "Ping-pong" : "Linear"}` } : null,
+      ]),
       element(
         "div",
-        { class: "action-dock" },
-        button("Delete remote file", "trash", () => this.openDelete(asset), {
+        { class: "action-dock action-dock-single" },
+        button("Delete from VRChat", "trash", () => this.openDelete(asset), {
           class: "danger-button",
-          disabled: this.isBlocked || !this.isConnected,
+          disabled: isRemoteLocked,
           key: "stage-delete",
         })
       )
     );
   } else {
+    const ext = formatExt(nonEmpty(item.name.split(".").at(-1)) ?? "");
     setContents(
       node,
-      label,
-      element("dl", { class: "detail-list" }, detail("Format", formatExt(nonEmpty(name.split(".").at(-1)) ?? "")), detail("Size", formatSize(item.size))),
-      element("p", { class: "dock-note" }, "Choose its folder to upload this file."),
+      metaSummary([ext ? { text: ext } : null, { text: formatSize(item.size) }]),
       element(
         "div",
-        { class: "action-dock" },
-        button("Choose folder", "open", () => this.browse(), {
-          disabled: this.isBlocked,
+        { class: "action-dock action-dock-single" },
+        button("Browse…", "open", () => this.browse(), {
+          disabled: this.hasAnyBusy,
           key: "drop-browse",
-        })
+        }),
+        element("span", { class: "dock-note" }, "Open its folder to upload this file.")
       )
     );
   }
 }
 
-export function localInspector(this: Workbench, asset: LocalAsset): HTMLElement {
+export function localInspector(this: Workbench, asset: LocalAsset): HTMLElement[] {
   const isAnimated = asset.isAnimated || asset.isGif || asset.isSpriteSheet;
   const counts = this.counts;
   const isStickerFull = counts.stickers >= counts.stickersMax;
   const isEmojiFull = counts.emojis >= counts.emojisMax;
-  const details = element(
-    "dl",
-    { class: "detail-list" },
-    detail("Dimensions", asset.width && asset.height ? `${numberText(asset.width)} × ${numberText(asset.height)}` : "Unknown"),
-    detail("Format", formatExt(asset.ext)),
-    detail("Size", formatSize(asset.sizeBytes, asset.sizeText)),
-    detail("Folder", asset.relativeDir ? pathText(asset.relativeDir, 24) : "Root", asset.relativeDir || asset.path),
-    asset.frames ? detail("Frames", numberText(asset.frames)) : null
-  );
+  const ext = formatExt(asset.ext);
+  const relativeDir = nonEmpty(asset.relativeDir);
+  const details = metaSummary([
+    asset.width && asset.height ? { text: `${numberText(asset.width)}\u00a0×\u00a0${numberText(asset.height)}` } : null,
+    ext ? { text: ext } : null,
+    { text: formatSize(asset.sizeBytes, asset.sizeText) },
+    relativeDir ? { text: relativeDir, title: asset.path, isPath: true } : null,
+    isAnimated && asset.frames ? { text: `${numberText(asset.frames)} frames` } : null,
+    isAnimated && asset.frames && asset.fps ? { text: `${numberText(asset.fps)}\u00a0fps` } : null,
+  ]);
   const styles = element(
     "select",
     {
       id: "animation-style",
       "data-key": "animation-style",
-      disabled: this.isBlocked,
+      disabled: this.isUploading,
     },
     animationStyles.map((style) => element("option", { value: style, selected: this.style === style }, labelStyle(style)))
   );
@@ -164,94 +239,126 @@ export function localInspector(this: Workbench, asset: LocalAsset): HTMLElement 
   styles.addEventListener("change", () => {
     this.style = styles.value;
   });
-  const loops = element(
-    "select",
-    {
-      id: "loop-style",
-      "data-key": "loop-style",
-      disabled: !isAnimated || this.isBlocked,
-    },
-    element("option", { value: "linear", selected: this.loop === "linear" }, "Linear"),
-    element("option", { value: "pingpong", selected: this.loop === "pingpong" }, "Ping-pong")
-  );
-  loops.value = this.loop;
-  loops.addEventListener("change", () => {
-    this.loop = loops.value === "pingpong" ? "pingpong" : "linear";
-    replaceMedia.setLoop(this.loop);
-  });
-  const disabledReason = !this.isConnected
-    ? "Reconnect to upload."
-    : isStickerFull && isEmojiFull
-      ? "Sticker and emoji slots are full."
-      : isStickerFull
-        ? "Sticker slots are full."
-        : isEmojiFull
-          ? "Emoji slots are full."
-          : isAnimated
-            ? ""
-            : "Animated upload needs a GIF or sprite sheet.";
-  const primary: UploadKind = this.rootKind === "stickers" || (isEmojiFull && !isStickerFull) ? "sticker" : isAnimated ? "emojianimated" : "emoji";
-  const choices: readonly [UploadKind, string, Icon, boolean, string][] = [
-    ["sticker", "Upload sticker", "sticker", isStickerFull, "Sticker slots are full."],
-    ["emoji", "Upload emoji", "emoji", isEmojiFull, "Emoji slots are full."],
-    [
-      "emojianimated",
-      "Upload animated",
-      "film",
-      isEmojiFull || !isAnimated,
-      isEmojiFull ? "Emoji slots are full." : "Animated upload needs a GIF or sprite sheet.",
-    ],
+  const optionControls: HTMLElement[] = [
+    element("label", { class: "inline-field", for: "animation-style" }, element("span", { class: "inline-field-label" }, "Style"), styles),
   ];
+  if (isAnimated) {
+    const loops = element(
+      "select",
+      {
+        id: "loop-style",
+        "data-key": "loop-style",
+        disabled: this.isUploading,
+      },
+      element("option", { value: "linear", selected: this.loop === "linear" }, "Linear"),
+      element("option", { value: "pingpong", selected: this.loop === "pingpong" }, "Ping-pong")
+    );
+    loops.value = this.loop;
+    loops.addEventListener("change", () => {
+      this.loop = loops.value === "pingpong" ? "pingpong" : "linear";
+      replaceMedia.setLoop(this.loop);
+    });
+    const fpsInput = element("input", {
+      id: "fps-override",
+      type: "number",
+      class: "fps-input",
+      min: "1",
+      max: "64",
+      step: "1",
+      placeholder: "Auto",
+      value: this.fpsOverride,
+      "data-key": "fps-override",
+      title: "Override upload frame rate (1-64 fps, blank for Auto)",
+      disabled: this.isUploading,
+    });
+    fpsInput.value = this.fpsOverride;
+    fpsInput.addEventListener("input", () => {
+      this.fpsOverride = fpsInput.value.trim();
+      replaceMedia.setFpsOverride(parseFpsOverride(this.fpsOverride));
+    });
+    fpsInput.addEventListener("blur", () => {
+      const raw = fpsInput.value.trim();
+      if (!raw) {
+        this.fpsOverride = "";
+        replaceMedia.setFpsOverride(null);
+        return;
+      }
+      const parsed = Math.round(Number(raw));
+      const clamped = !Number.isFinite(parsed) || parsed < 1 ? 1 : Math.min(64, parsed);
+      this.fpsOverride = String(clamped);
+      fpsInput.value = this.fpsOverride;
+      replaceMedia.setFpsOverride(clamped);
+    });
+    optionControls.push(
+      element("label", { class: "inline-field", for: "loop-style" }, element("span", { class: "inline-field-label" }, "Loop"), loops),
+      element("label", { class: "inline-field", for: "fps-override" }, element("span", { class: "inline-field-label" }, "FPS"), fpsInput)
+    );
+  }
+  const primary: UploadKind = isAnimated
+    ? this.rootKind === "stickers" || (isEmojiFull && !isStickerFull)
+      ? "sticker"
+      : "emojianimated"
+    : this.rootKind === "stickers" || (isEmojiFull && !isStickerFull)
+      ? "sticker"
+      : "emoji";
+  const choices: readonly [UploadKind, string, Icon, boolean, string][] = isAnimated
+    ? [
+        ["emojianimated", "Upload animated", "film", isEmojiFull, "Emoji slots are full."],
+        ["sticker", "Upload sticker", "sticker", isStickerFull, "Sticker slots are full."],
+      ]
+    : [
+        ["sticker", "Upload sticker", "sticker", isStickerFull, "Sticker slots are full."],
+        ["emoji", "Upload emoji", "emoji", isEmojiFull, "Emoji slots are full."],
+      ];
   const actions = element(
     "div",
     { class: "action-dock" },
     choices.map(([kind, label, glyph, isUnavailable, reason]) =>
       button(label, glyph, () => this.upload(asset, kind), {
-        class: kind === primary ? "primary-button upload-action" : "upload-action",
-        disabled: this.isBlocked || !this.isConnected || isUnavailable,
-        title: !this.isConnected ? "Reconnect to upload" : isUnavailable ? reason : label,
+        class: kind === primary ? "primary-button" : "",
+        disabled: this.hasAnyBusy || !this.isConnected || isUnavailable,
+        title: !this.isConnected ? "Connect to VRChat to upload" : isUnavailable ? reason : kind === "emojianimated" ? "Upload animated emoji" : label,
         key: kind,
       })
-    ),
-    button(
-      "Reveal in Explorer",
-      "external",
-      () => {
-        void api.openExternal({ revealPath: asset.path }).catch((error: unknown) => this.toast(errorText(error), "error"));
-      },
-      { iconOnly: true, class: "reveal-button", key: "reveal" }
     )
   );
-  return element(
-    "div",
-    { class: "inspector-body" },
+  const blockedNote = !this.isConnected
+    ? "Connect to VRChat to upload."
+    : isStickerFull && isEmojiFull
+      ? `Sticker and emoji slots are full (${counts.stickers}/${counts.stickersMax}).`
+      : isStickerFull
+        ? `Sticker slots are full (${counts.stickers}/${counts.stickersMax}).`
+        : isEmojiFull
+          ? `Emoji slots are full (${counts.emojis}/${counts.emojisMax}).`
+          : "";
+  const statusNote = this.visibleOps.has("upload")
+    ? element("p", { class: "dock-note", role: "status" }, this.working("upload", "Uploading…"))
+    : blockedNote
+      ? element("p", { class: "dock-note" }, blockedNote)
+      : null;
+  const blocks: HTMLElement[] = [
     details,
-    element(
-      "div",
-      { class: "composer" },
-      element("label", { class: "field", for: "animation-style" }, "Animation style", styles),
-      element("label", { class: "field", for: "loop-style" }, "Loop style", loops)
-    ),
+    element("div", { class: isAnimated ? "upload-options upload-options-animated" : "upload-options" }, optionControls),
     actions,
-    this.busy === "upload" && this.isBusyVisible
-      ? element("p", { class: "dock-note", role: "status" }, this.busyLabel)
-      : disabledReason
-        ? element("p", { class: "dock-note" }, disabledReason)
-        : null
-  );
+  ];
+  if (statusNote) blocks.push(statusNote);
+  return blocks;
 }
 
 export function upload(this: Workbench, asset: LocalAsset, kind: UploadKind): void {
-  const animationStyle = this.style;
-  const loopStyle = this.loop;
+  const options: UploadOptions = {
+    assetId: asset.id,
+    kind,
+    animationStyle: this.style,
+    loopStyle: this.loop,
+  };
+  if (kind === "emojianimated") {
+    const fpsOverride = parseFpsOverride(this.fpsOverride);
+    if (fpsOverride !== null) options.fpsOverride = fpsOverride;
+  }
   void this.operate("upload", "Uploading…", async () => {
-    await api.upload({
-      assetId: asset.id,
-      kind,
-      animationStyle,
-      loopStyle,
-    });
-    const label = kind === "sticker" ? "sticker" : "emoji";
+    await api.upload(options);
+    const label = kind === "sticker" ? "sticker" : kind === "emojianimated" ? "animated emoji" : "emoji";
     this.toast(`Uploaded ${label} to VRChat`);
     await this.loadState();
     await this.loadRemote();

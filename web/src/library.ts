@@ -90,19 +90,20 @@ export function pathText(path: string, limit = 56): string {
   return `${head}…${tail.slice(-(limit - head.length - 1))}`;
 }
 
-export function localCard(asset: LocalAsset, isSelected: boolean, action: () => void): HTMLButtonElement {
+export function localCard(asset: LocalAsset, isSelected: boolean, action: () => void): HTMLElement {
   const tile = element(
-    "button",
+    "div",
     {
-      type: "button",
-      class: "asset-card",
+      role: "listitem",
+      tabindex: "0",
+      class: "asset-tile",
       title: asset.name,
-      "aria-pressed": String(isSelected),
+      "aria-current": isSelected ? "true" : undefined,
       "data-key": `local:${asset.id}`,
     },
     thumbnail(asset.thumbUrl, "asset-thumbnail"),
     asset.isAnimated || asset.isGif || asset.isSpriteSheet
-      ? element("span", { class: "animation-badge numeric" }, icon("film"), asset.isGif ? "GIF" : asset.frames ? `${asset.frames}f` : "Motion")
+      ? element("span", { class: "animation-badge numeric" }, icon("film"), asset.isGif ? "GIF" : asset.frames ? `${asset.frames}f` : "Anim")
       : null,
     element("span", { class: "asset-name truncate" }, asset.name),
     element(
@@ -113,23 +114,48 @@ export function localCard(asset: LocalAsset, isSelected: boolean, action: () => 
     )
   );
   tile.addEventListener("click", action);
+  tile.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  });
   return tile;
 }
 
-export function remoteCard(item: RemoteItem, isSelected: boolean, isBlocked: boolean, inspect: () => void, remove: () => void): HTMLElement {
+export function remoteCard(item: RemoteItem, isSelected: boolean, isBusy: boolean, inspect: () => void, remove: () => void): HTMLElement {
   const date = item.createdAt ? new Date(item.createdAt) : null;
   const validDate = date && Number.isFinite(date.getTime()) ? date : null;
   const kind = remoteKind(item);
   const status = nonEmpty(item.status?.trim()) ?? "Available";
   const isAvailable = /^(available|complete|completed|ready|synced)$/i.test(status);
   const image = thumbnail(item.thumbUrl || item.previewUrl, "remote-thumbnail");
-  const picker = element(
-    "button",
+  const deleteButton = button(
+    `Delete ${item.name}`,
+    "trash",
+    (event) => {
+      event.stopPropagation();
+      remove();
+    },
     {
-      type: "button",
-      class: "remote-pick",
+      iconOnly: true,
+      class: "remote-delete",
+      title: "Delete from VRChat",
+      disabled: isBusy,
+      key: `delete:${item.id}`,
+    }
+  );
+  const tagClass = `remote-tag${kind === "animated" ? " tag-animated" : ""}`;
+  const tagNode = element("span", { class: tagClass }, kind === "animated" ? "Animated" : remoteKindLabel(item));
+  const metaLeft = isAvailable ? tagNode : element("span", { class: "remote-tag-group" }, tagNode, element("span", { class: "remote-status-pending" }, status));
+  const row = element(
+    "div",
+    {
+      role: "listitem",
+      tabindex: "0",
+      class: "remote-row",
       title: item.name,
-      "aria-pressed": String(isSelected),
+      "aria-current": isSelected ? "true" : undefined,
       "data-key": `remote:${item.id}`,
     },
     image,
@@ -140,7 +166,7 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isBlocked: boo
       element(
         "span",
         { class: "remote-meta" },
-        element("span", { class: `remote-tag tag-${kind}`, title: remoteKindLabel(item) }, kind === "animated" ? "Animated" : remoteKindLabel(item)),
+        metaLeft,
         validDate
           ? element(
               "time",
@@ -153,25 +179,19 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isBlocked: boo
             )
           : null
       )
-    )
+    ),
+    deleteButton
   );
-  picker.addEventListener("click", inspect);
-  return element(
-    "article",
-    { class: `remote-card${isSelected ? " remote-selected" : ""}` },
-    picker,
-    element("span", {
-      class: `status-dot ${isAvailable ? "status-available" : "status-pending"}`,
-      title: status,
-      role: "img",
-      "aria-label": status,
-    }),
-    button(`Delete ${item.name}`, "trash", remove, {
-      iconOnly: true,
-      class: "remote-delete",
-      title: "Delete remote file",
-      disabled: isBlocked,
-      key: `delete:${item.id}`,
-    })
-  );
+  row.addEventListener("click", (event) => {
+    if (event.target instanceof Node && deleteButton.contains(event.target)) return;
+    inspect();
+  });
+  row.addEventListener("keydown", (event) => {
+    if (event.target !== row) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      inspect();
+    }
+  });
+  return row;
 }

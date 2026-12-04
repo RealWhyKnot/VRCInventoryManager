@@ -1,7 +1,7 @@
 import { nonEmpty, numberText } from "./format";
 import { logFailure, api } from "./api";
 import { isRecord } from "./api-schema";
-import { button, byId, element, icon, setContents, type Icon } from "./dom";
+import { byId, element, icon, setContents, type Icon } from "./dom";
 import { findFolder, normalizedPath } from "./library";
 import type { Workbench } from "./workbench";
 import { type Operation, pageSize, storageKey, settingsDialog, deleteDialog, updateDialog, errorText } from "./workbench-shared";
@@ -130,8 +130,8 @@ export function listen(this: Workbench): void {
           const payload: unknown = JSON.parse(event.data);
           if (!isRecord(payload)) throw new Error("Invalid app event.");
           if (payload["type"] === "update-progress") {
-            if (this.busy === "update" && typeof payload["progress"] === "number" && Number.isFinite(payload["progress"])) {
-              const ratio = payload["progress"] ?? 0;
+            if (this.isUpdateBusy && typeof payload["progress"] === "number" && Number.isFinite(payload["progress"])) {
+              const ratio = payload["progress"];
               this.updateProgress = Math.round(Math.min(1, Math.max(0, ratio)) * 100);
               this.renderProgress();
             }
@@ -151,7 +151,7 @@ export function listen(this: Workbench): void {
     }
   }
   const polling = window.setInterval(() => {
-    if (!this.isStreamOpen && !this.busy) this.queueEvent("ready");
+    if (!this.isStreamOpen && !this.hasAnyBusy) this.queueEvent("ready");
   }, 30_000);
   window.addEventListener("pagehide", () => window.clearInterval(polling), {
     once: true,
@@ -181,15 +181,16 @@ export async function syncEvent(this: Workbench, kinds: Set<string>): Promise<vo
 }
 
 export async function operate(this: Workbench, kind: Operation, busyLabel: string, run: () => Promise<void>): Promise<void> {
-  if (this.busy) return;
-  this.busy = kind;
-  this.busyLabel = busyLabel;
+  if (this.hasAnyBusy) return;
+  this.activeOps.set(kind, busyLabel);
   this.operationError = "";
+  this.settingsNotice = "";
   this.refreshControls();
-  this.busyTimer = window.setTimeout(() => {
-    this.isBusyVisible = true;
+  const timer = window.setTimeout(() => {
+    this.visibleOps.add(kind);
     this.refreshControls();
   }, 250);
+  this.opTimers.set(kind, timer);
   try {
     await run();
   } catch (error) {
@@ -197,18 +198,19 @@ export async function operate(this: Workbench, kind: Operation, busyLabel: strin
     if (deleteDialog.open || settingsDialog.open || updateDialog.open) this.operationError = message;
     else this.toast(message, "error");
   } finally {
-    window.clearTimeout(this.busyTimer);
-    this.busyTimer = null;
-    this.isBusyVisible = false;
-    this.updateProgress = null;
-    this.busy = null;
+    const activeTimer = this.opTimers.get(kind);
+    if (activeTimer !== undefined) window.clearTimeout(activeTimer);
+    this.opTimers.delete(kind);
+    this.visibleOps.delete(kind);
+    this.activeOps.delete(kind);
+    if (kind === "update") this.updateProgress = null;
     this.refreshControls();
     this.offerUpdate();
   }
 }
 
 export function working(this: Workbench, kind: Operation, fallback: string): string {
-  return this.busy === kind && this.isBusyVisible ? this.busyLabel : fallback;
+  return this.visibleOps.has(kind) ? (this.activeOps.get(kind) ?? fallback) : fallback;
 }
 
 export function refreshControls(this: Workbench): void {
@@ -223,52 +225,38 @@ export function refreshControls(this: Workbench): void {
 
 export function quota(this: Workbench, label: string, glyph: Icon, value: number, max: number): HTMLElement {
   const capacity = max > 0 ? max : 18;
-  const tone = value >= capacity ? "quota-full" : value >= capacity - 3 ? "quota-near" : "";
-  const gauge = element("span", {
-    class: "quota-gauge",
-    "aria-hidden": "true",
-  });
-  gauge.style.setProperty("--quota-filled", `${Math.ceil((Math.min(value, capacity) * 18) / capacity) * 6}px`);
+  const tone = value >= capacity ? " quota-full" : value >= capacity - 3 ? " quota-near" : "";
   return element(
-    "div",
+    "span",
     {
-      class: `quota ${tone}`,
+      class: `quota${tone}`,
       role: "meter",
-      "aria-label": label,
+      "aria-label": `${label}: ${numberText(value)} of ${numberText(capacity)}`,
       "aria-valuemin": 0,
       "aria-valuenow": Math.min(value, capacity),
       "aria-valuemax": capacity,
     },
-    element(
-      "span",
-      { class: "quota-title" },
-      icon(glyph),
-      label,
-      element("span", { class: "quota-value numeric" }, `${numberText(value)}/${numberText(capacity)}`)
-    ),
-    gauge
+    icon(glyph),
+    `${label} ${numberText(value)}/${numberText(capacity)}`
   );
 }
 
 export function renderChrome(this: Workbench): void {
   const isLoaded = this.state !== null || this.inventory !== null;
   const displayName = nonEmpty(this.state?.user?.displayName) ?? "Connected";
-  const connection = this.isConnected
-    ? element(
-        "span",
-        { class: "connection-label connected", title: displayName },
-        element("span", { class: "connection-dot" }),
-        element("span", { class: "truncate" }, displayName)
-      )
-    : isLoaded
-      ? button("Reconnect VRCX", "offline", () => this.reconnect(), {
-          class: "connection-action",
-          disabled: this.isBlocked,
-          key: "connection",
-          title: this.state?.authError ?? this.inventory?.authError ?? "Sign in to VRCX and reconnect",
-        })
-      : element("span", { class: "connection-label" }, element("span", { class: "connection-dot" }), "Connecting…");
-  setContents(byId("connection"), connection);
+  const offlineTitle = this.state?.authError ?? this.inventory?.authError ?? "Not connected to VRChat. Open VRCX and click Reconnect.";
+  const statusClass = this.isConnected ? "connection-status connection-online" : isLoaded ? "connection-status connection-offline" : "connection-status";
+  const statusLabel = this.isConnected ? displayName : isLoaded ? "Disconnected" : "Connecting…";
+  const statusTitle = this.isConnected ? `Connected as ${displayName}` : isLoaded ? offlineTitle : "Connecting to VRChat…";
+  setContents(
+    byId("connection"),
+    element(
+      "span",
+      { class: statusClass, title: statusTitle },
+      element("span", { class: "connection-dot", "aria-hidden": "true" }),
+      element("span", { class: "truncate" }, statusLabel)
+    )
+  );
   const counts = this.counts;
   setContents(
     byId("quotas"),
@@ -276,7 +264,7 @@ export function renderChrome(this: Workbench): void {
     this.quota("Emojis", "emoji", counts.emojis, counts.emojisMax)
   );
   const reconnectLabel = this.working("reconnect", "Reconnect");
-  this.reconnectButton.disabled = this.isBlocked;
+  this.reconnectButton.disabled = this.hasAnyBusy;
   this.reconnectButton.title = reconnectLabel;
   this.reconnectButton.setAttribute("aria-label", reconnectLabel);
   const reconnectText = this.reconnectButton.querySelector(".button-label");
@@ -287,7 +275,8 @@ export function renderChrome(this: Workbench): void {
 export function renderProgress(this: Workbench): void {
   const progress = byId("progress");
   const percent = this.updateProgress;
-  const isActive = percent !== null || this.isBusyVisible || this.state?.busy === true;
+  const firstVisibleOp = this.visibleOps.values().next().value;
+  const isActive = percent !== null || firstVisibleOp !== undefined || this.state?.busy === true;
   progress.hidden = !isActive;
   if (percent !== null) {
     progress.setAttribute("aria-valuenow", String(percent));
@@ -297,10 +286,30 @@ export function renderProgress(this: Workbench): void {
     progress.style.removeProperty("--progress-fill");
   }
   if (isActive) {
+    const label =
+      percent !== null
+        ? "Downloading update"
+        : firstVisibleOp !== undefined
+          ? (this.activeOps.get(firstVisibleOp) ?? "Working")
+          : (nonEmpty(this.state?.busyMessage) ?? "Working");
     progress.setAttribute("role", "progressbar");
-    progress.setAttribute(
-      "aria-label",
-      percent !== null ? "Downloading update" : this.busyLabel && this.busy ? this.busyLabel : (nonEmpty(this.state?.busyMessage) ?? "Working")
-    );
+    progress.setAttribute("aria-label", label);
+  }
+  if (updateDialog.open && this.isUpdateBusy) {
+    const track = updateDialog.querySelector<HTMLElement>(".update-progress-track");
+    const fill = updateDialog.querySelector<HTMLElement>(".update-progress-fill");
+    const pctText = updateDialog.querySelector<HTMLElement>(".update-progress-percent");
+    if (track && fill && pctText) {
+      if (percent !== null) {
+        track.removeAttribute("data-indeterminate");
+        track.setAttribute("aria-valuenow", String(percent));
+        fill.style.setProperty("--update-progress", `${percent}%`);
+        pctText.textContent = `${percent}%`;
+      } else {
+        track.setAttribute("data-indeterminate", "true");
+        track.removeAttribute("aria-valuenow");
+        pctText.textContent = "Preparing…";
+      }
+    }
   }
 }

@@ -546,6 +546,22 @@ async fn serves_the_frontend_entry_and_rejects_traversal_paths() {
         )
         .contains("VRCInventoryManager")
     );
+    let favicon_png = request(&app, "GET", "/favicon.png", None).await;
+    assert_eq!(favicon_png.status(), StatusCode::OK);
+    assert_eq!(
+        favicon_png.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap(),
+        "image/png"
+    );
+    let favicon_ico = request(&app, "GET", "/favicon.ico", None).await;
+    assert_eq!(favicon_ico.status(), StatusCode::OK);
+    assert!(
+        favicon_ico.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("image/")
+    );
     assert_eq!(
         request(&app, "GET", "/%2e%2e/Cargo.toml", None)
             .await

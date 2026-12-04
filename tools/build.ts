@@ -26,4 +26,4 @@ await build({
   charset: "utf8",
 });
 
-await copyFile(new URL("../web/index.html", import.meta.url), new URL("index.html", output));
+await Promise.all(["index.html", "favicon.png", "favicon.ico"].map((file) => copyFile(new URL(`../web/${file}`, import.meta.url), new URL(file, output))));

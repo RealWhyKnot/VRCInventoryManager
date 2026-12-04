@@ -5,6 +5,25 @@ import { type PreviewItem } from "./playback";
 import type { Workbench } from "./workbench";
 import { type Scope, pageSize, dropLimit, rootSearch, settingsDialog, deleteDialog, updateDialog, errorText, readFile } from "./workbench-shared";
 
+function localGridColumns(): number {
+  const grid = byId("local-collection").querySelector(".asset-grid");
+  if (!grid) return 1;
+  const template = window.getComputedStyle(grid).gridTemplateColumns.trim();
+  if (template && template !== "none") {
+    const parts = template.split(/\s+/).filter(Boolean);
+    if (parts.length > 0) return parts.length;
+  }
+  const tiles = Array.from(grid.querySelectorAll<HTMLElement>('[role="listitem"]'));
+  const firstTop = tiles[0]?.offsetTop;
+  if (firstTop === undefined) return 1;
+  let count = 0;
+  for (const tile of tiles) {
+    if (tile.offsetTop !== firstTop) break;
+    count++;
+  }
+  return Math.max(1, count);
+}
+
 export function handleKeys(this: Workbench, event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || settingsDialog.open || deleteDialog.open || updateDialog.open) return;
   const target = event.target;
@@ -28,22 +47,45 @@ export function handleKeys(this: Workbench, event: KeyboardEvent): void {
   const items: PreviewItem[] =
     scope === "remote"
       ? this.filteredRemote.map((asset) => ({ source: "remote", asset }))
-      : (this.library?.assets ?? []).slice(0, this.visibleLimit).map((asset) => ({ source: "local", asset }));
+      : (this.library?.assets ?? []).map((asset) => ({ source: "local", asset }));
   if (!items.length) return;
-  const index = items.findIndex((item) => item.source !== "drop" && item.asset.id === this.selectedId);
-  const delta = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
-  const next =
-    key === "Home" ? 0 : key === "End" ? items.length - 1 : index < 0 ? (delta < 0 ? items.length - 1 : 0) : (index + delta + items.length) % items.length;
+  const focusedItem = target instanceof HTMLElement ? target.closest<HTMLElement>('[role="listitem"][data-key]') : null;
+  const focusedItemKey = focusedItem?.getAttribute("data-key") ?? null;
+  const prefix = `${scope}:`;
+  const focusedId = focusScope && focusedItemKey?.startsWith(prefix) ? focusedItemKey.slice(prefix.length) : null;
+  const startId = focusedId ?? (this.selected?.source === scope ? this.selectedId : null);
+  const index = startId !== null ? items.findIndex((item) => item.source !== "drop" && item.asset.id === startId) : -1;
+  let next: number;
+  if (key === "Home") {
+    next = 0;
+  } else if (key === "End") {
+    next = items.length - 1;
+  } else if (index < 0) {
+    next = key === "ArrowLeft" || key === "ArrowUp" ? items.length - 1 : 0;
+  } else if (scope === "local") {
+    const columns = localGridColumns();
+    if (key === "ArrowLeft") next = Math.max(0, index - 1);
+    else if (key === "ArrowRight") next = Math.min(items.length - 1, index + 1);
+    else if (key === "ArrowUp") next = index - columns >= 0 ? index - columns : index;
+    else next = Math.min(items.length - 1, index + columns);
+  } else {
+    const delta = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+    next = Math.min(items.length - 1, Math.max(0, index + delta));
+  }
   const item = items[next];
   if (!item || item.source === "drop") return;
   event.preventDefault();
+  if (scope === "local" && next >= this.visibleLimit) {
+    this.visibleLimit = Math.ceil((next + 1) / pageSize) * pageSize;
+    this.renderLocalCollection();
+  }
   this.select(item);
   this.focusItem(scope, item.asset.id);
 }
 
 export function focusItem(this: Workbench, scope: Scope, id: string): void {
   const container = byId(scope === "local" ? "local-collection" : "remote-collection");
-  for (const node of container.querySelectorAll<HTMLElement>("[data-key]")) {
+  for (const node of container.querySelectorAll<HTMLElement>('[role="listitem"][data-key]')) {
     if (node.getAttribute("data-key") === `${scope}:${id}`) {
       node.focus({ preventScroll: true });
       node.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -53,30 +95,37 @@ export function focusItem(this: Workbench, scope: Scope, id: string): void {
 }
 
 export function mountDrop(this: Workbench): void {
-  const pane = byId("local-pane");
+  const surface = byId("workbench");
   const zone = byId("drop-zone");
+  const dialogOpen = () => settingsDialog.open || deleteDialog.open || updateDialog.open;
+  const setDropVisible = (isVisible: boolean) => {
+    zone.hidden = !isVisible;
+    if (isVisible) surface.setAttribute("data-dropping", "true");
+    else surface.removeAttribute("data-dropping");
+  };
   const hasFiles = (event: DragEvent) => event.dataTransfer !== null && Array.from(event.dataTransfer.types).includes("Files");
-  pane.addEventListener("dragenter", (event) => {
-    if (!hasFiles(event)) return;
+  surface.addEventListener("dragenter", (event) => {
+    if (!hasFiles(event) || dialogOpen()) return;
     event.preventDefault();
     this.dropDepth++;
-    zone.hidden = false;
+    setDropVisible(true);
   });
-  pane.addEventListener("dragover", (event) => {
-    if (!hasFiles(event)) return;
+  surface.addEventListener("dragover", (event) => {
+    if (!hasFiles(event) || dialogOpen()) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
   });
-  pane.addEventListener("dragleave", (event) => {
+  surface.addEventListener("dragleave", (event) => {
     if (!hasFiles(event)) return;
     this.dropDepth = Math.max(0, this.dropDepth - 1);
-    if (!this.dropDepth) zone.hidden = true;
+    if (!this.dropDepth) setDropVisible(false);
   });
-  pane.addEventListener("drop", (event) => {
+  surface.addEventListener("drop", (event) => {
     if (!hasFiles(event)) return;
     event.preventDefault();
     this.dropDepth = 0;
-    zone.hidden = true;
+    setDropVisible(false);
+    if (dialogOpen()) return;
     this.isDropExpected = true;
     const files = Array.from(event.dataTransfer?.files ?? []);
     if (files.length) void this.inspectDrop(files[0]).catch(() => logFailure("Background workbench-input operation failed"));
@@ -87,12 +136,11 @@ export function mountDrop(this: Workbench): void {
   window.addEventListener("drop", (event) => {
     if (hasFiles(event)) event.preventDefault();
   });
-  const dialogOpen = () => settingsDialog.open || deleteDialog.open || updateDialog.open;
   window.addEventListener("vrcim:file-drag", (event) => {
-    zone.hidden = !(event instanceof CustomEvent) || event.detail !== true || dialogOpen();
+    setDropVisible(event instanceof CustomEvent && event.detail === true && !dialogOpen());
   });
   window.addEventListener("vrcim:file-drop", (event) => {
-    zone.hidden = true;
+    setDropVisible(false);
     if (dialogOpen()) return;
     if (!(event instanceof CustomEvent)) return;
     const paths: unknown = event.detail;
@@ -105,8 +153,8 @@ export function importPaths(this: Workbench, paths: string[]): void {
     this.toast("Couldn’t read the dropped files.", "error");
     return;
   }
-  if (this.busy) {
-    this.toast("Wait for the current task before dropping files.", "error");
+  if (this.hasAnyBusy) {
+    this.toast("Wait for the current action to finish before dropping files.", "error");
     return;
   }
   this.isDropExpected = false;

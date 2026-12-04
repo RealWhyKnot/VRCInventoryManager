@@ -10,7 +10,7 @@ import {
   type State,
   type UpdateOffer,
 } from "./api";
-import { button, byId, element, icon, mark } from "./dom";
+import { button, byId, element, icon } from "./dom";
 import { remoteKind } from "./library";
 import { type PreviewItem } from "./playback";
 import * as session from "./workbench-session";
@@ -27,14 +27,17 @@ import {
   settingsDialog,
   deleteDialog,
   updateDialog,
+  replaceMedia,
   loadPreferences,
 } from "./workbench-shared";
 
 export class Workbench {
   readonly prefs = loadPreferences();
   readonly openFolders = new Set<string>();
+  readonly activeOps = new Map<Operation, string>();
+  readonly visibleOps = new Set<Operation>();
+  readonly opTimers = new Map<Operation, number>();
   readonly reconnectButton = button("Reconnect", "link", () => this.reconnect(), {
-    class: "compact-action",
     key: "reconnect",
   });
   state: State | null = null;
@@ -45,10 +48,11 @@ export class Workbench {
   folder = "";
   query = new URLSearchParams(location.hash.slice(1)).get("search")?.slice(0, 160) ?? "";
   shouldIncludeSubfolders = true;
-  isFolderExpanded = !window.matchMedia("(max-width: 1120px)").matches;
+  isFolderExpanded = true;
   visibleLimit = pageSize;
   style = "stop";
   loop: LoopStyle = "linear";
+  fpsOverride = "";
   localError = "";
   remoteError = "";
   searchTimer: number | null = null;
@@ -56,11 +60,8 @@ export class Workbench {
   isFirstLibrary = true;
   remoteRequest = 0;
   stateRequest = 0;
-  busy: Operation | null = null;
-  busyLabel = "";
   operationError = "";
-  busyTimer: number | null = null;
-  isBusyVisible = false;
+  settingsNotice = "";
   updateProgress: number | null = null;
   dropDepth = 0;
   isDropExpected = false;
@@ -89,12 +90,14 @@ export class Workbench {
   renderProgress = session.renderProgress;
 
   renderLocalTools = library.renderLocalTools;
+  renderFolderBar = library.renderFolderBar;
   renderRemoteTools = library.renderRemoteTools;
   renderLocal = library.renderLocal;
   renderFolders = library.renderFolders;
   folderNode = library.folderNode;
   folderRow = library.folderRow;
   renderLocalCollection = library.renderLocalCollection;
+  loadMoreLocal = library.loadMoreLocal;
   renderRemote = library.renderRemote;
   loading = library.loading;
   changeRoot = library.changeRoot;
@@ -119,6 +122,7 @@ export class Workbench {
   dialogHeading = dialogs.dialogHeading;
   renderSettings = dialogs.renderSettings;
   checkForUpdate = dialogs.checkForUpdate;
+  clearSkippedUpdate = dialogs.clearSkippedUpdate;
   openDelete = dialogs.openDelete;
   renderDelete = dialogs.renderDelete;
   offerUpdate = dialogs.offerUpdate;
@@ -142,21 +146,26 @@ export class Workbench {
         key: "settings",
       })
     );
-    byId("brand-mark").append(mark());
-    byId("local-icon").append(icon("library"));
-    byId("stage-icon").append(icon("stage"));
-    byId("remote-icon").append(icon("cloud"));
     byId("search-icon").append(icon("search"));
-    byId("drop-zone").append(element("div", { class: "drop-target" }, icon("upload"), element("h3", {}, "Drop images here")));
+    byId("drop-zone").append(element("div", { class: "drop-target" }, icon("upload"), element("span", {}, "Drop images to open")));
     byId("clear-search").append(
       button("Clear search", "close", () => this.clearSearch(), {
         iconOnly: true,
         class: "search-clear",
       })
     );
+    replaceMedia.setLoopListener((nextLoop) => {
+      this.loop = nextLoop;
+      const select = document.getElementById("loop-style");
+      if (select instanceof HTMLSelectElement) select.value = nextLoop;
+    });
+    const localScroll = byId("local-scroll");
+    localScroll.addEventListener("scroll", () => {
+      if (localScroll.scrollHeight - localScroll.scrollTop - localScroll.clientHeight < 320) this.loadMoreLocal();
+    });
     rootSearch.addEventListener("input", () => this.debounceSearch());
     subfolders.addEventListener("click", (event) => {
-      if (this.isBlocked) event.preventDefault();
+      if (this.hasAnyBusy) event.preventDefault();
     });
     subfolders.addEventListener("change", () => {
       const isNext = subfolders.checked;
@@ -170,13 +179,14 @@ export class Workbench {
     document.addEventListener("keydown", (event) => this.handleKeys(event));
     [settingsDialog, deleteDialog, updateDialog].forEach((dialog) => {
       dialog.addEventListener("close", () => {
+        if (dialog === settingsDialog) this.settingsNotice = "";
         if (dialog === deleteDialog) this.pendingDelete = null;
         if (dialog === updateDialog) this.currentOffer = null;
         this.operationError = "";
         this.offerUpdate();
       });
       dialog.addEventListener("cancel", (event) => {
-        if ((dialog === deleteDialog && this.busy === "delete") || (dialog === updateDialog && this.busy === "update")) event.preventDefault();
+        if ((dialog === deleteDialog && this.isDeleting) || (dialog === updateDialog && this.isUpdateBusy)) event.preventDefault();
       });
     });
     this.mountDrop();
@@ -192,8 +202,20 @@ export class Workbench {
     return this.state?.connected ?? this.inventory?.connected ?? false;
   }
 
-  get isBlocked(): boolean {
-    return this.busy !== null || this.state?.busy === true;
+  get isUploading(): boolean {
+    return this.activeOps.has("upload");
+  }
+
+  get isDeleting(): boolean {
+    return this.activeOps.has("delete");
+  }
+
+  get isUpdateBusy(): boolean {
+    return this.activeOps.has("update");
+  }
+
+  get hasAnyBusy(): boolean {
+    return this.activeOps.size > 0 || this.state?.busy === true;
   }
 
   get counts(): Counts {
