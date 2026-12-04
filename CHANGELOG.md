@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump stylelint-config-std (09f57cf)
+
+### Changed
+
 - **deps-dev:** Bump stylelint from 18.0.0 to 18.1.0 (7f27162)
 
 ### Changed
