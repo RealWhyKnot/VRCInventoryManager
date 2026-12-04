@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump eslint-config-prettier from 10.1.8 to 10.1.9 (95a1591)
+
+### Changed
+
 - **deps:** Pin Pageframe to v0.1.0 (6823e65)
 
 ### Changed
