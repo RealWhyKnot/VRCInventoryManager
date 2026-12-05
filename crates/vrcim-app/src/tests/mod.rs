@@ -13,6 +13,7 @@ use tower::ServiceExt;
 
 use crate::{Options, fixture::Mode, routes, state::AppState};
 
+mod locks_and_matching;
 #[cfg(windows)]
 mod pageframe;
 
@@ -120,6 +121,7 @@ async fn full_fixture_exposes_state_rollups_and_all_inventory_fields() {
         "thumbUrl",
         "previewUrl",
         "spriteSheetUrl",
+        "remoteMatches",
     ] {
         assert!(first.get(field).is_some(), "missing {field}");
     }

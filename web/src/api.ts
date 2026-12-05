@@ -24,6 +24,12 @@ export type State = {
   isInstalled: boolean;
   busy: boolean;
   busyMessage: string | null;
+  localBusy: boolean;
+  localBusyMessage: string | null;
+  remoteBusy: boolean;
+  remoteBusyMessage: string | null;
+  updateBusy: boolean;
+  updateBusyMessage: string | null;
   connected: boolean;
   authError: string | null;
   user: { id: string; displayName: string } | null;
@@ -39,6 +45,12 @@ export type State = {
   };
   counts: Counts;
   updateOffer: UpdateOffer | null;
+};
+
+export type RemoteMatch = {
+  id: string;
+  tag: string;
+  name: string;
 };
 
 export type Folder = {
@@ -72,6 +84,7 @@ export type LocalAsset = {
   thumbUrl: string;
   previewUrl: string;
   spriteSheetUrl: string | null;
+  remoteMatches: RemoteMatch[];
 };
 
 export type LocalLibrary = {

@@ -1,17 +1,42 @@
 import { nonEmpty, numberText } from "./format";
 import { logFailure, api, type Folder, type RootKind } from "./api";
 import { button, byId, element, emptyState, icon, setContents } from "./dom";
-import { findFolder, itemCount, localCard, normalizedPath, pathText, remoteCard, remoteFilters, sources, type RemoteFilter } from "./library";
+import { findFolder, itemCount, localCard, normalizedPath, remoteCard, remoteFilters, sources, type RemoteFilter } from "./library";
 import type { Workbench } from "./workbench";
 import { errorText, pageSize, rootSearch, subfolders } from "./workbench-shared";
 
 export function renderLocalTools(this: Workbench): void {
+  const activeFolder = this.library && this.folder ? findFolder(this.library.folders, this.folder) : undefined;
+  const activePath = nonEmpty(activeFolder?.path) ?? nonEmpty(this.library?.root) ?? nonEmpty(this.state?.localRoot);
   setContents(
     byId("local-tools"),
+    button("Browse folder", "open", () => this.browse(), {
+      iconOnly: true,
+      class: "ghost-button",
+      title: this.working("browse", "Browse folder"),
+      disabled: this.isLocalBusy,
+      key: "browse",
+    }),
+    button(
+      "Open in Explorer",
+      "external",
+      () => {
+        if (!activePath) return;
+        void api.openExternal({ revealPath: activePath }).catch((error: unknown) => this.toast(errorText(error), "error"));
+      },
+      {
+        iconOnly: true,
+        class: "ghost-button",
+        title: activePath ? `Open ${activePath} in Explorer` : "No folder selected",
+        disabled: !activePath,
+        key: "open-active-folder",
+      }
+    ),
     button("Refresh local files", "refresh", () => this.refreshLocal(), {
       iconOnly: true,
       class: "ghost-button",
-      disabled: this.hasAnyBusy,
+      title: this.working("local", "Refresh local files"),
+      disabled: this.isLocalBusy,
       key: "refresh-local",
     })
   );
@@ -20,45 +45,15 @@ export function renderLocalTools(this: Workbench): void {
     ...sources.map(([kind, label]) =>
       button(label, null, () => this.changeRoot(kind), {
         pressed: this.rootKind === kind,
-        disabled: this.hasAnyBusy,
+        disabled: this.isLocalBusy,
         key: kind,
       })
     )
   );
-  this.renderFolderBar();
   subfolders.checked = this.shouldIncludeSubfolders;
-  if (this.hasAnyBusy) subfolders.setAttribute("aria-disabled", "true");
+  if (this.isSettingsBusy) subfolders.setAttribute("aria-disabled", "true");
   else subfolders.removeAttribute("aria-disabled");
   byId("clear-search").hidden = !rootSearch.value;
-}
-
-export function renderFolderBar(this: Workbench): void {
-  const activeFolder = this.library && this.folder ? findFolder(this.library.folders, this.folder) : undefined;
-  const activePath = nonEmpty(activeFolder?.path) ?? nonEmpty(this.library?.root) ?? this.state?.localRoot;
-  const pathButton = activePath
-    ? button(
-        pathText(activePath, 38),
-        null,
-        () => {
-          void api.openExternal({ revealPath: activePath }).catch((error: unknown) => this.toast(errorText(error), "error"));
-        },
-        {
-          class: "path-button numeric",
-          title: `Open ${activePath} in Explorer`,
-          key: "open-active-folder",
-        }
-      )
-    : button("No folder selected", null, () => this.browse(), {
-        class: "path-button",
-        disabled: this.hasAnyBusy,
-        key: "choose-active-folder",
-      });
-  const browseButton = button(this.working("browse", "Browse…"), "open", () => this.browse(), {
-    class: "folder-browse",
-    disabled: this.hasAnyBusy,
-    key: "browse",
-  });
-  setContents(byId("local-footer"), pathButton, browseButton);
 }
 
 export function renderRemoteTools(this: Workbench): void {
@@ -67,11 +62,13 @@ export function renderRemoteTools(this: Workbench): void {
     button("Refresh inventory", "refresh", () => this.refreshRemote(), {
       iconOnly: true,
       class: "ghost-button",
-      disabled: this.hasAnyBusy || !this.isConnected,
+      disabled: this.isRemoteBusy || !this.isConnected,
       key: "refresh-remote",
     })
   );
-  const { stickers, emojis } = this.counts;
+  const { stickers, stickersMax, emojis, emojisMax } = this.counts;
+  const stickersCap = stickersMax > 0 ? stickersMax : 18;
+  const emojisCap = emojisMax > 0 ? emojisMax : 18;
   const counts = {
     all: stickers + emojis,
     stickers,
@@ -80,6 +77,10 @@ export function renderRemoteTools(this: Workbench): void {
   setContents(
     byId("remote-filters"),
     ...remoteFilters.map(([filter, label]) => {
+      const count = counts[filter];
+      const capacity = filter === "stickers" ? stickersCap : filter === "emojis" ? emojisCap : 0;
+      const countText = !this.isConnected ? "" : filter === "all" ? numberText(count) : `${numberText(count)}/${numberText(capacity)}`;
+      const quotaState = !this.isConnected || filter === "all" ? undefined : count >= capacity ? "full" : count >= capacity - 3 ? "near" : undefined;
       const choice = button(
         label,
         null,
@@ -91,11 +92,19 @@ export function renderRemoteTools(this: Workbench): void {
         },
         { pressed: this.prefs.remote === filter, key: filter }
       );
-      choice.setAttribute("aria-label", `${label}, ${itemCount(counts[filter], "item")}`);
+      if (countText) choice.append(element("span", { class: "filter-count numeric" }, countText));
+      if (quotaState) choice.setAttribute("data-quota", quotaState);
+      const ariaDetail = !this.isConnected
+        ? label
+        : filter === "all"
+          ? `${label}, ${itemCount(count, "item")}`
+          : `${label}, ${numberText(count)} of ${numberText(capacity)} slots used`;
+      choice.setAttribute("aria-label", ariaDetail);
+      choice.title = ariaDetail;
       return choice;
     })
   );
-  for (const action of byId("remote-collection").querySelectorAll<HTMLButtonElement>(".remote-delete")) action.disabled = this.hasAnyBusy;
+  for (const action of byId("remote-collection").querySelectorAll<HTMLButtonElement>(".remote-delete")) action.disabled = this.isRemoteBusy;
 }
 
 export function renderLocal(this: Workbench): void {
@@ -108,36 +117,32 @@ export function renderLocal(this: Workbench): void {
 
 export function renderFolders(this: Workbench): void {
   const node = byId("folders");
+  const list = byId("folder-list");
   const root = this.library?.folders.find((folder) => !folder.relativePath);
   const children = root?.children ?? [];
   if (!this.library?.folders.length || !children.length) {
     node.hidden = true;
-    node.replaceChildren();
+    list.hidden = true;
+    list.replaceChildren();
     return;
   }
   node.hidden = false;
-  const expand = button(
-    "Folders",
-    this.isFolderExpanded ? "down" : "chevron",
-    () => {
-      this.isFolderExpanded = !this.isFolderExpanded;
-      this.renderFolders();
-    },
-    { class: "folders-toggle", key: "toggle-folders" }
-  );
-  expand.setAttribute("aria-expanded", String(this.isFolderExpanded));
-  expand.setAttribute("aria-controls", "folder-list");
-  const header = element("div", { class: "folders-head" }, expand);
-  const list = element("ul", {
-    id: "folder-list",
-    class: "folder-list",
-    hidden: !this.isFolderExpanded,
-  });
+  const toggle = byId("folders-toggle");
+  toggle.setAttribute("aria-expanded", String(this.isFolderExpanded));
+  toggle.replaceChildren(icon(this.isFolderExpanded ? "down" : "chevron"), element("span", { class: "button-label" }, "Folders"));
+  list.hidden = !this.isFolderExpanded;
   if (this.isFolderExpanded) {
-    list.append(this.folderRow("", "All", root?.directCount ?? this.library.assets.filter((asset) => !asset.relativeDir).length, this.library.totalCount, 0));
-    for (const folder of children) list.append(this.folderNode(folder, 0));
+    const rawRootPath = nonEmpty(root?.path) ?? nonEmpty(this.library.root) ?? nonEmpty(this.state?.localRoot);
+    const customName = rawRootPath?.split(/[\\/]/).filter(Boolean).at(-1);
+    const rootLabel = this.rootKind === "custom" && customName ? customName : "All";
+    setContents(
+      list,
+      this.folderRow("", rootLabel, root?.directCount ?? this.library.assets.filter((asset) => !asset.relativeDir).length, this.library.totalCount, 0),
+      ...children.map((folder) => this.folderNode(folder, 0))
+    );
+  } else {
+    list.replaceChildren();
   }
-  setContents(node, header, list);
 }
 
 export function folderNode(this: Workbench, folder: Folder, depth: number): HTMLElement {
@@ -195,13 +200,13 @@ export function renderLocalCollection(this: Workbench): void {
         "Couldn’t load files",
         this.localError,
         button("Refresh", "refresh", () => this.refreshLocal(), {
-          blocked: this.hasAnyBusy,
+          blocked: this.isLocalBusy,
           key: "retry-local",
         })
       )
     );
-  } else if (!this.library || (!assets.length && this.state?.busy && !this.query)) {
-    setContents(node, this.loading(nonEmpty(this.state?.busyMessage) ?? "Loading files…", true));
+  } else if (!this.library || (!assets.length && this.isLocalBusy && !this.query)) {
+    setContents(node, this.loading(nonEmpty(this.state?.localBusyMessage) ?? nonEmpty(this.state?.busyMessage) ?? "Loading files…", true));
   } else if (!assets.length) {
     setContents(
       node,
@@ -216,10 +221,10 @@ export function renderLocalCollection(this: Workbench): void {
             undefined,
             button("Choose folder", "open", () => this.browse(), {
               class: "primary-button",
-              disabled: this.hasAnyBusy,
+              disabled: this.isLocalBusy,
             }),
             button("Refresh", "refresh", () => this.refreshLocal(), {
-              disabled: this.hasAnyBusy,
+              disabled: this.isLocalBusy,
             })
           )
     );
@@ -251,7 +256,6 @@ export function loadMoreLocal(this: Workbench): void {
 
 export function renderRemote(this: Workbench): void {
   this.renderRemoteTools();
-  byId("remote-count").textContent = this.isConnected ? numberText(this.filteredRemote.length) : "";
   const node = byId("remote-collection");
   if (this.remoteError) {
     setContents(
@@ -260,32 +264,32 @@ export function renderRemote(this: Workbench): void {
         "Couldn’t load inventory",
         this.remoteError,
         button("Refresh", "refresh", () => this.refreshRemote(), {
-          blocked: this.hasAnyBusy,
+          blocked: this.isRemoteBusy,
           key: "retry-remote",
         })
       )
     );
-  } else if ((!this.state && !this.inventory) || (!this.isConnected && this.state?.busy && !this.state.authError)) {
-    setContents(node, this.loading(nonEmpty(this.state?.busyMessage) ?? "Loading inventory…", false));
+  } else if ((!this.state && !this.inventory) || (!this.isConnected && this.isRemoteBusy && !this.state?.authError)) {
+    setContents(node, this.loading(nonEmpty(this.state?.remoteBusyMessage) ?? nonEmpty(this.state?.busyMessage) ?? "Loading inventory…", false));
   } else if (!this.isConnected) {
     setContents(node, emptyState("VRChat disconnected", "Open VRCX and click Reconnect."));
   } else if (!this.filteredRemote.length) {
     setContents(node, emptyState(this.prefs.remote === "all" ? "No stickers or emojis in VRChat" : `No ${this.prefs.remote} in VRChat`));
   } else {
-    const list = element(
+    const grid = element(
       "div",
-      { class: "remote-list", role: "list", "aria-label": "VRChat inventory" },
+      { class: "remote-grid", role: "list", "aria-label": "VRChat inventory" },
       this.filteredRemote.map((item) =>
         remoteCard(
           item,
           this.selected?.source === "remote" && item.id === this.selectedId,
-          this.hasAnyBusy,
+          this.isRemoteBusy,
           () => this.select({ source: "remote", asset: item }),
           () => this.openDelete(item)
         )
       )
     );
-    setContents(node, list);
+    setContents(node, grid);
   }
 }
 
@@ -297,10 +301,10 @@ export function loading(this: Workbench, label: string, isLocal: boolean): HTMLE
     element(
       "div",
       {
-        class: isLocal ? "asset-grid loading-grid" : "remote-list loading-list",
+        class: isLocal ? "asset-grid loading-grid" : "remote-grid loading-grid",
         "aria-hidden": "true",
       },
-      Array.from({ length: isLocal ? 6 : 5 }, () => element("span", { class: "loading-block" }))
+      Array.from({ length: 6 }, () => element("span", { class: "loading-block" }))
     )
   );
 }
@@ -341,7 +345,7 @@ export function refreshRemote(this: Workbench): void {
   void this.operate("remote", "Refreshing inventory…", async () => {
     if (this.isConnected) await api.refreshRemote();
     await this.loadState();
-    await this.loadRemote();
+    await Promise.all([this.loadRemote(), this.loadLocal()]);
   }).catch(() => logFailure("Background workbench-library operation failed"));
 }
 
@@ -349,7 +353,7 @@ export function reconnect(this: Workbench): void {
   void this.operate("reconnect", "Reconnecting…", async () => {
     await api.reconnect();
     await this.loadState();
-    await this.loadRemote();
+    await Promise.all([this.loadRemote(), this.loadLocal()]);
     if (this.isConnected) this.toast("Connected to VRChat");
     else throw new Error(this.state?.authError ?? this.inventory?.authError ?? "Not connected to VRChat. Open VRCX and click Reconnect.");
   }).catch(() => logFailure("Background workbench-library operation failed"));

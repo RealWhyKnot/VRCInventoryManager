@@ -10,11 +10,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vrcim_core::{
-    image_pipeline::{self, ImageCache, MAX_FRAMES},
-    vrchat_api::{self, ANIMATED, INVENTORY_LIMIT, RemoteItem, UploadKind, UploadPayload},
+    image_pipeline::{self, ImageCache},
+    vrchat_api::{self, INVENTORY_LIMIT, RemoteItem, UploadKind, UploadPayload},
 };
 
-use crate::state::{App, Snapshot, remote_failure};
+use crate::state::{
+    App, BusyScope, Snapshot, remote_failure, remote_hash_key, remote_sprite_frames,
+};
 
 use super::{ApiError, ApiResult, image_response, image_work, local::asset};
 
@@ -105,13 +107,11 @@ async fn remote_image(app: &App, id: &str, thumbnail: bool) -> ApiResult<Respons
     } else {
         &app.remote_previews
     };
-    let key = format!("{id}:{}", item.preview_url);
+    let key = remote_hash_key(&item);
     if let Some(image) = cache.get(&key) {
         return Ok(image_response(&image));
     }
-    let frames = item
-        .frames
-        .filter(|&frames| item.tag == ANIMATED && (2..=MAX_FRAMES).contains(&frames));
+    let frames = remote_sprite_frames(&item);
     let bytes = if let Some(original) = app.remote_previews.get(&key) {
         original.data.clone()
     } else if app.fixture.is_some() {
@@ -125,31 +125,38 @@ async fn remote_image(app: &App, id: &str, thumbnail: bool) -> ApiResult<Respons
         let api = api.ok_or_else(|| ApiError::conflict("Reconnect to VRChat first."))?;
         api.image(&item.preview_url).await?
     };
-    let image = image_work(app, move || {
+    let (image, hash) = image_work(app, move || {
         if thumbnail {
-            image_pipeline::thumbnail(&bytes, frames)
+            image_pipeline::thumbnail_with_hash(&bytes, frames)
         } else {
-            image_pipeline::web_image(bytes)
+            Ok((image_pipeline::web_image(bytes)?, None))
         }
     })
     .await?;
+    if let Some(hash) = hash
+        && app.record_remote_hash(key.clone(), hash)
+    {
+        app.notify_remote_hash_match(&item.tag, hash);
+    }
     let image = cache.insert(key, image);
     Ok(image_response(&image))
 }
 
 async fn reconnect(State(app): State<App>) -> ApiResult<Json<Snapshot>> {
     {
-        let _operation = app.begin("Connecting to VRChat…")?;
+        let _operation = app.begin_scope(BusyScope::Remote, "Connecting to VRChat…")?;
         app.reconnect().await;
     }
+    Arc::clone(&app).warm_match_hashes();
     Ok(Json(app.snapshot()))
 }
 
 async fn refresh_remote(State(app): State<App>) -> ApiResult<Json<Snapshot>> {
     {
-        let _operation = app.begin("Refreshing VRChat inventory…")?;
+        let _operation = app.begin_scope(BusyScope::Remote, "Refreshing VRChat inventory…")?;
         app.refresh_remote().await?;
     }
+    Arc::clone(&app).warm_match_hashes();
     Ok(Json(app.snapshot()))
 }
 
@@ -171,7 +178,7 @@ async fn upload(State(app): State<App>, Json(request): Json<Upload>) -> ApiResul
         "auto" | "autoemoji" | "auto-emoji" => UploadKind::AutoEmoji,
         _ => return Err(ApiError::bad("Choose sticker, emoji, or animated emoji.")),
     };
-    let _operation = app.begin("Uploading to VRChat…")?;
+    let _operation = app.begin_scope(BusyScope::Remote, "Uploading to VRChat…")?;
     let asset = asset(&app, &request.asset_id)?;
     let api = {
         let data = app.read();
@@ -188,14 +195,19 @@ async fn upload(State(app): State<App>, Json(request): Json<Upload>) -> ApiResul
         data.api.clone()
     };
     let name = asset.name.clone();
-    let payload = tokio::task::spawn_blocking(move || {
-        UploadPayload::prepare(
-            &asset,
+    let asset_for_prepare = asset.clone();
+    let (payload, payload_hash) = tokio::task::spawn_blocking(move || {
+        let payload = UploadPayload::prepare(
+            &asset_for_prepare,
             kind,
             request.animation_style.as_deref(),
             request.loop_style.as_deref(),
             request.fps_override,
-        )
+        )?;
+        let hash = image_pipeline::dhash_bytes(&payload.png, payload.frames)
+            .ok()
+            .flatten();
+        Ok::<_, anyhow::Error>((payload, hash))
     })
     .await?
     .map_err(|error| ApiError::bad(error.to_string()))?;
@@ -246,12 +258,16 @@ async fn upload(State(app): State<App>, Json(request): Json<Upload>) -> ApiResul
         }
         id
     };
+    if !file_id.is_empty() {
+        app.record_upload_match(&asset, &file_id, payload_hash);
+    }
     app.notify("remote");
+    app.notify("local");
     Ok(Json(json!({ "id": file_id, "tag": tag })))
 }
 
 async fn delete_remote(State(app): State<App>, Id(id): Id<String>) -> ApiResult<Json<Value>> {
-    let _operation = app.begin("Deleting from VRChat…")?;
+    let _operation = app.begin_scope(BusyScope::Remote, "Deleting from VRChat…")?;
     let api = {
         let data = app.read();
         if data.user.is_none() {
@@ -272,8 +288,10 @@ async fn delete_remote(State(app): State<App>, Id(id): Id<String>) -> ApiResult<
             .await?;
     }
     Arc::make_mut(&mut app.write().items).retain(|item| item.id != id);
+    app.prune_remote_match(&id);
     app.remote_thumbs.clear();
     app.remote_previews.clear();
     app.notify("remote");
+    app.notify("local");
     Ok(Json(json!({ "id": id })))
 }

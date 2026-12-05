@@ -132,8 +132,8 @@ impl Fixture {
         let names = [
             "Paper Satellites",
             "Moon Jelly",
-            "Star Burst",
             "Citrus Slice",
+            "Star Burst",
             "Blue Planet",
             "Tiny World",
             "Soft Glow",
@@ -143,12 +143,20 @@ impl Fixture {
             for (index, seed) in (0..count).zip(0_u32..) {
                 let id = format!("file_{tag}_{index}");
                 let animated = tag == EMOJI && index % 3 == 0;
+                let art_seed = match (tag, index) {
+                    (STICKER, 1) => 0,
+                    (EMOJI, 0) => 4,
+                    (EMOJI, 2) => 11,
+                    (EMOJI, 3) => 5,
+                    _ => 100 + seed + u32::from(tag == EMOJI) * 30,
+                };
                 let path = self.remote_image(&id);
                 if !path.is_file() {
-                    write_image(&path, seed + u32::from(tag == EMOJI) * 7)?;
-                }
-                if animated {
-                    fs::write(&path, encode_png(&sheet(seed))?)?;
+                    if animated {
+                        fs::write(&path, encode_png(&sheet(art_seed))?)?;
+                    } else {
+                        write_image(&path, art_seed)?;
+                    }
                 }
                 let name = if index < names.len() {
                     names[index].into()
@@ -199,32 +207,35 @@ fn art(width: u32, height: u32, seed: u32) -> RgbaImage {
     ];
     let palette = usize::try_from(seed).unwrap_or_default() % colors.len();
     let (dark, middle, light) = colors[palette];
-    let phase = f64::from(seed % 10) * 0.06;
+    let mix = seed.wrapping_mul(2_654_435_761);
+    let center_horizontal = 0.16 + f64::from(mix & 0xFF) / 255.0 * 0.68;
+    let center_vertical = 0.16 + f64::from((mix >> 8) & 0xFF) / 255.0 * 0.68;
+    let angle = f64::from((mix >> 16) & 0xFF) / 255.0 * std::f64::consts::TAU;
+    let (sin_angle, cos_angle) = angle.sin_cos();
+    let stripe_freq = 4.0 + f64::from((mix >> 24) & 0x07) * 1.5;
+    let phase = f64::from((mix >> 27) & 0x1F) * 0.2;
     RgbaImage::from_fn(width, height, |column, row| {
         let horizontal = f64::from(column) / f64::from(width);
         let vertical = f64::from(row) / f64::from(height);
-        let center_horizontal = 0.35 + phase * 0.5;
-        let center_vertical = 0.38 + phase * 0.2;
         let distance = (horizontal - center_horizontal).hypot(vertical - center_vertical);
         let glow = (1.0 - distance * 2.1).max(0.0).powf(1.8);
-        let band = f64::from(u8::from(
-            vertical + horizontal * 0.18 + (horizontal * 9.0 + phase).sin() * 0.11 > 0.72,
-        ));
+        let projected = (horizontal - 0.5) * cos_angle + (vertical - 0.5) * sin_angle;
+        let grad = (0.5 + projected).clamp(0.0, 1.0);
+        let band = f64::from(u8::from((projected * stripe_freq + phase).sin() > 0.15));
         let star = f64::from(u8::from(
             (column.wrapping_mul(53) ^ row.wrapping_mul(199) ^ seed) % 657 == 30,
         ));
-        let planet = if distance < 0.17 {
-            0.58 + glow * 0.35
+        let planet = if distance < 0.19 {
+            0.62 + glow * 0.35
         } else {
             glow * 0.34
         };
         let mut rgb = [0, 0, 0, 255];
         for (channel, value) in rgb.iter_mut().take(3).enumerate() {
             let background = f64::from(dark[channel])
-                + (f64::from(middle[channel]) - f64::from(dark[channel]))
-                    * (0.24 + 0.55 * vertical);
+                + (f64::from(middle[channel]) - f64::from(dark[channel])) * (0.2 + 0.65 * grad);
             *value = (background * (1.0 - planet) + f64::from(light[channel]) * planet
-                - band * 16.0
+                - band * 34.0
                 + star * 70.0)
                 .clamp(0.0, 255.0)
                 .to_u8()

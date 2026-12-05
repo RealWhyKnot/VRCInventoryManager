@@ -44,13 +44,13 @@ export function renderSettings(this: Workbench): void {
     type: "checkbox",
     role: "switch",
     checked: isChecked,
-    "aria-disabled": this.hasAnyBusy ? "true" : undefined,
+    "aria-disabled": this.isSettingsBusy ? "true" : undefined,
     "data-key": "update-check",
     autofocus: true,
   });
   update.checked = isChecked;
   update.addEventListener("click", (event) => {
-    if (this.hasAnyBusy) event.preventDefault();
+    if (this.isSettingsBusy) event.preventDefault();
   });
   update.addEventListener("change", () => {
     const isNext = update.checked;
@@ -82,7 +82,7 @@ export function renderSettings(this: Workbench): void {
             element("span", { class: "truncate" }, root ? pathText(root, 44) : "No folder selected")
           ),
           button(this.working("browse", "Browse…"), "open", () => this.browse(), {
-            disabled: this.hasAnyBusy,
+            disabled: this.isLocalBusy,
             key: "settings-browse",
           }),
           button(
@@ -123,7 +123,7 @@ export function renderSettings(this: Workbench): void {
             { class: "skipped-row" },
             element("span", { class: "skipped-info" }, "Skipped version", element("span", { class: "version numeric" }, skipped)),
             button("Clear", null, () => this.clearSkippedUpdate(), {
-              disabled: this.hasAnyBusy,
+              disabled: this.isSettingsBusy,
               key: "clear-skipped-update",
             })
           )
@@ -134,7 +134,7 @@ export function renderSettings(this: Workbench): void {
       "div",
       { class: "dialog-actions" },
       button(this.working("update", "Check now"), "refresh", () => this.checkForUpdate(), {
-        blocked: this.hasAnyBusy,
+        blocked: this.isUpdateBusy,
         key: "check-now",
       }),
       button("Done", null, () => closeDialog(settingsDialog), {
@@ -217,7 +217,7 @@ export function renderDelete(this: Workbench): void {
             closeDialog(deleteDialog);
             this.toast("Deleted from VRChat");
             await this.loadState();
-            await this.loadRemote();
+            await Promise.all([this.loadRemote(), this.loadLocal()]);
             if (!document.activeElement || document.activeElement === document.body) {
               byId("remote-tools").querySelector("button")?.focus();
             }
@@ -225,7 +225,7 @@ export function renderDelete(this: Workbench): void {
         },
         {
           class: "danger-primary",
-          blocked: this.hasAnyBusy,
+          blocked: this.isRemoteBusy,
           key: "confirm-delete",
         }
       )
@@ -235,7 +235,7 @@ export function renderDelete(this: Workbench): void {
 
 export function offerUpdate(this: Workbench): void {
   const offer = this.state?.updateOffer;
-  if (!offer || this.hasAnyBusy || settingsDialog.open || deleteDialog.open || updateDialog.open || this.seenOffer === offer.tag) return;
+  if (!offer || this.isUpdateBusy || settingsDialog.open || deleteDialog.open || updateDialog.open || this.seenOffer === offer.tag) return;
   this.seenOffer = offer.tag;
   this.currentOffer = offer;
   this.renderUpdate();
@@ -247,7 +247,7 @@ export function renderUpdate(this: Workbench): void {
   if (!offer) return;
   const later = button("Later", null, () => this.updateAction("later"), {
     key: "update-later",
-    blocked: this.hasAnyBusy,
+    blocked: this.isUpdateBusy,
   });
   later.setAttribute("autofocus", "");
   const percent = this.updateProgress;
@@ -312,12 +312,12 @@ export function renderUpdate(this: Workbench): void {
       later,
       button("Skip this version", null, () => this.updateAction("skip"), {
         key: "update-skip",
-        blocked: this.hasAnyBusy,
+        blocked: this.isUpdateBusy,
       }),
       button(this.working("update", "Update now"), "download", () => this.updateAction("install"), {
         class: "primary-button",
         key: "update-install",
-        blocked: this.hasAnyBusy,
+        blocked: this.isUpdateBusy,
       })
     )
   );

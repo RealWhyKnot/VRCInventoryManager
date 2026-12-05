@@ -1,4 +1,4 @@
-import type { Counts, Folder, LocalAsset, LocalLibrary, RemoteInventory, RemoteItem, RootKind, SpriteSheet, State, UpdateOffer } from "./api";
+import type { Counts, Folder, LocalAsset, LocalLibrary, RemoteInventory, RemoteItem, RemoteMatch, RootKind, SpriteSheet, State, UpdateOffer } from "./api";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -47,6 +47,12 @@ export function isState(value: unknown): value is State {
     typeof value["isInstalled"] === "boolean" &&
     typeof value["busy"] === "boolean" &&
     isNullableString(value["busyMessage"]) &&
+    typeof value["localBusy"] === "boolean" &&
+    isNullableString(value["localBusyMessage"]) &&
+    typeof value["remoteBusy"] === "boolean" &&
+    isNullableString(value["remoteBusyMessage"]) &&
+    typeof value["updateBusy"] === "boolean" &&
+    isNullableString(value["updateBusyMessage"]) &&
     typeof value["connected"] === "boolean" &&
     isNullableString(value["authError"]) &&
     (user === null || (isRecord(user) && isString(user["id"]) && isString(user["displayName"]))) &&
@@ -77,6 +83,10 @@ function isFolder(value: unknown): value is Folder {
   );
 }
 
+function isRemoteMatch(value: unknown): value is RemoteMatch {
+  return isRecord(value) && isString(value["id"]) && isString(value["tag"]) && isString(value["name"]);
+}
+
 function isLocalAsset(value: unknown): value is LocalAsset {
   return (
     isRecord(value) &&
@@ -85,7 +95,8 @@ function isLocalAsset(value: unknown): value is LocalAsset {
     isNumber(value["modifiedMs"]) &&
     ["width", "height", "frames", "fps"].every((key) => isNullableNumber(value[key])) &&
     ["isAnimated", "isGif", "isSpriteSheet"].every((key) => typeof value[key] === "boolean") &&
-    ["animationStyle", "loopStyle", "spriteSheetUrl"].every((key) => isNullableString(value[key]))
+    ["animationStyle", "loopStyle", "spriteSheetUrl"].every((key) => isNullableString(value[key])) &&
+    isArray(value["remoteMatches"], isRemoteMatch)
   );
 }
 

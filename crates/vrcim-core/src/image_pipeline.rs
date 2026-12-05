@@ -8,7 +8,8 @@ use std::{
 
 use anyhow::{Result, bail, ensure};
 use image::{
-    AnimationDecoder, Delay, DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage,
+    AnimationDecoder, Delay, DynamicImage, Frame, GenericImageView, ImageFormat, ImageReader, Rgb,
+    RgbaImage,
     codecs::gif::{GifDecoder, GifEncoder, Repeat},
     imageops::{self, FilterType},
 };
@@ -19,6 +20,7 @@ pub const MAX_SIDE: u32 = 1024;
 pub const MAX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024;
 pub const MAX_FRAMES: u32 = 64;
 pub const THUMB_SIDE: u32 = 240;
+pub const DHASH_MAX_DISTANCE: u32 = 6;
 
 pub fn png_payload(path: &Path, sprite_sheet: bool) -> Result<Vec<u8>> {
     let reader = ImageReader::open(path)?.with_guessed_format()?;
@@ -187,10 +189,92 @@ impl ImageBytes {
     }
 }
 
-pub fn thumbnail(source: &[u8], sprite_frames: Option<u32>) -> Result<ImageBytes> {
+fn matte_channel(channel: u8, alpha: u8) -> u8 {
+    let blended = u16::from(channel) * u16::from(alpha) + 24 * u16::from(255 - alpha);
+    u8::try_from(blended / 255).unwrap_or(u8::MAX)
+}
+
+struct MattedRgb<'image>(&'image RgbaImage);
+
+impl GenericImageView for MattedRgb<'_> {
+    type Pixel = Rgb<u8>;
+
+    fn dimensions(&self) -> (u32, u32) {
+        self.0.dimensions()
+    }
+
+    fn get_pixel(&self, column: u32, row: u32) -> Rgb<u8> {
+        let [red, green, blue, alpha] = self.0.get_pixel(column, row).0;
+        Rgb([
+            matte_channel(red, alpha),
+            matte_channel(green, alpha),
+            matte_channel(blue, alpha),
+        ])
+    }
+}
+
+#[must_use]
+pub fn dhash_rgba(image: &RgbaImage) -> Option<u64> {
+    if image.width() == 0 || image.height() == 0 {
+        return None;
+    }
+    let small = imageops::resize(&MattedRgb(image), 9, 8, FilterType::Triangle);
+    let mut lumas = [[0_u32; 9]; 8];
+    let mut min_luma = u32::MAX;
+    let mut max_luma = 0_u32;
+    for (row_index, row_lumas) in lumas.iter_mut().enumerate() {
+        let row = u32::try_from(row_index).unwrap_or(u32::MAX);
+        for (column_index, slot) in row_lumas.iter_mut().enumerate() {
+            let column = u32::try_from(column_index).unwrap_or(u32::MAX);
+            let [red, green, blue] = small.get_pixel(column, row).0;
+            let luma = (77 * u32::from(red) + 150 * u32::from(green) + 29 * u32::from(blue)) >> 8;
+            min_luma = min_luma.min(luma);
+            max_luma = max_luma.max(luma);
+            *slot = luma;
+        }
+    }
+    if min_luma == max_luma {
+        return None;
+    }
+    let mut hash = 0_u64;
+    for (row_index, row_lumas) in lumas.iter().enumerate() {
+        for (column_index, pair) in row_lumas.windows(2).enumerate() {
+            if pair[0] > pair[1] {
+                hash |= 1_u64 << (row_index * 8 + column_index);
+            }
+        }
+    }
+    Some(hash)
+}
+
+#[must_use]
+pub const fn dhash_distance(left: u64, right: u64) -> u32 {
+    (left ^ right).count_ones()
+}
+
+pub fn dhash_bytes(bytes: &[u8], sprite_frames: Option<u32>) -> Result<Option<u64>> {
+    let image = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()?
+        .decode()?;
+    let rgba =
+        if let Some(frames) = sprite_frames.filter(|&frames| (2..=MAX_FRAMES).contains(&frames)) {
+            let (left, top, width, height) = frame_rect(image.width(), image.height(), frames, 0)?;
+            image.crop_imm(left, top, width, height).into_rgba8()
+        } else {
+            image.into_rgba8()
+        };
+    Ok(dhash_rgba(&rgba))
+}
+
+pub fn thumbnail_with_hash(
+    source: &[u8],
+    sprite_frames: Option<u32>,
+) -> Result<(ImageBytes, Option<u64>)> {
     if image::guess_format(source)? == ImageFormat::Gif {
         let decoder = GifDecoder::new(Cursor::new(source))?;
         let mut data = Vec::new();
+        let mut hash = None;
+        let mut hashed_first = false;
         {
             let mut encoder = GifEncoder::new_with_speed(&mut data, 10);
             encoder.set_repeat(Repeat::Infinite)?;
@@ -201,28 +285,40 @@ pub fn thumbnail(source: &[u8], sprite_frames: Option<u32>) -> Result<ImageBytes
                 } else {
                     frame.delay()
                 };
-                encoder.encode_frame(Frame::from_parts(
-                    fit(frame.buffer(), THUMB_SIDE, false),
-                    0,
-                    0,
-                    delay,
-                ))?;
+                let resized = fit(frame.buffer(), THUMB_SIDE, false);
+                if !hashed_first {
+                    hash = dhash_rgba(&resized);
+                    hashed_first = true;
+                }
+                encoder.encode_frame(Frame::from_parts(resized, 0, 0, delay))?;
             }
         }
-        return Ok(ImageBytes {
-            content_type: "image/gif",
-            data,
-        });
+        return Ok((
+            ImageBytes {
+                content_type: "image/gif",
+                data,
+            },
+            hash,
+        ));
     }
-    let image = image::load_from_memory(source)?;
+    let image = ImageReader::new(Cursor::new(source))
+        .with_guessed_format()?
+        .decode()?;
     if let Some(frames) = sprite_frames {
-        return Ok(ImageBytes::png(frame_png(&image, frames, 0, THUMB_SIDE)?));
+        let (left, top, width, height) = frame_rect(image.width(), image.height(), frames, 0)?;
+        let cell = image.crop_imm(left, top, width, height).into_rgba8();
+        let resized = fit(&cell, THUMB_SIDE, false);
+        let hash = dhash_rgba(&resized);
+        return Ok((ImageBytes::png(encode_png(&resized)?), hash));
     }
-    Ok(ImageBytes::png(encode_png(&fit(
-        &image.into_rgba8(),
-        THUMB_SIDE,
-        false,
-    ))?))
+    let rgba = image.into_rgba8();
+    let resized = fit(&rgba, THUMB_SIDE, false);
+    let hash = dhash_rgba(&resized);
+    Ok((ImageBytes::png(encode_png(&resized)?), hash))
+}
+
+pub fn thumbnail(source: &[u8], sprite_frames: Option<u32>) -> Result<ImageBytes> {
+    thumbnail_with_hash(source, sprite_frames).map(|(image, _)| image)
 }
 
 pub fn web_image(source: Vec<u8>) -> Result<ImageBytes> {
