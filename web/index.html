@@ -16,11 +16,8 @@
         <img class="brand-mark" src="./favicon.png" alt="" width="24" height="24" />
         <h1>VRCInventoryManager</h1>
       </div>
-      <div class="topbar-status">
-        <div id="connection" class="connection"></div>
-        <div id="quotas" class="quotas" aria-label="VRChat upload quotas"></div>
-      </div>
       <div class="topbar-tools">
+        <div id="connection" class="connection"></div>
         <div id="studio-actions" class="control-row"></div>
       </div>
       <div id="progress" class="progress" hidden></div>
@@ -32,25 +29,38 @@
             <h2 id="local-title">Local files</h2>
             <span id="local-count" class="pane-count numeric"></span>
           </div>
-          <div id="local-tools" class="control-row"></div>
+          <div id="local-tools" class="control-row local-tools"></div>
         </header>
         <div class="local-controls">
-          <div id="sources" class="segmented sources" role="group" aria-label="Local source"></div>
-          <div id="local-footer" class="folder-bar"></div>
           <div class="search-row">
             <div class="search-box">
               <span id="search-icon" class="search-icon"></span>
-              <input id="asset-search" type="search" placeholder="Search files" aria-label="Search files" maxlength="160" spellcheck="false" />
+              <input id="asset-search" type="search" placeholder="Search files…" aria-label="Search files" maxlength="160" spellcheck="false" />
               <span id="clear-search" class="search-clear-wrap" hidden></span>
             </div>
+          </div>
+          <div id="sources" class="segmented sources" role="group" aria-label="Local source"></div>
+        </div>
+        <div id="folders" class="folders" hidden>
+          <div id="folders-head" class="folders-head">
+            <button
+              id="folders-toggle"
+              type="button"
+              class="button folders-toggle"
+              title="Folders"
+              aria-label="Folders"
+              aria-controls="folder-list"
+              aria-expanded="true"
+              data-key="toggle-folders"
+            ></button>
             <label class="switch-label" title="Include nested folders">
               <input id="subfolders" type="checkbox" role="switch" />
               <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
               <span>Subfolders</span>
             </label>
           </div>
+          <ul id="folder-list" class="folder-list" hidden></ul>
         </div>
-        <div id="folders" class="folders" hidden></div>
         <div class="pane-scroll local-scroll" id="local-scroll">
           <div class="collection" id="local-collection"></div>
         </div>
@@ -81,7 +91,6 @@
         <header class="pane-head">
           <div class="pane-title">
             <h2 id="remote-title">VRChat inventory</h2>
-            <span id="remote-count" class="pane-count numeric"></span>
           </div>
           <div id="remote-tools" class="control-row"></div>
         </header>

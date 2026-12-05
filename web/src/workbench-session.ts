@@ -1,10 +1,36 @@
-import { nonEmpty, numberText } from "./format";
-import { logFailure, api } from "./api";
+import { nonEmpty } from "./format";
+import { logFailure, api, type RemoteMatch } from "./api";
 import { isRecord } from "./api-schema";
-import { byId, element, icon, setContents, type Icon } from "./dom";
+import { byId, element, setContents } from "./dom";
 import { findFolder, normalizedPath } from "./library";
 import type { Workbench } from "./workbench";
 import { type Operation, pageSize, storageKey, settingsDialog, deleteDialog, updateDialog, errorText } from "./workbench-shared";
+
+type BusyLane = "local" | "remote" | "update" | "settings";
+
+function laneOf(kind: Operation): BusyLane {
+  if (kind === "local" || kind === "browse") return "local";
+  if (kind === "remote" || kind === "upload" || kind === "delete" || kind === "reconnect") return "remote";
+  if (kind === "update") return "update";
+  return "settings";
+}
+
+function isLaneBusy(board: Workbench, lane: BusyLane): boolean {
+  switch (lane) {
+    case "local":
+      return board.isLocalBusy;
+    case "remote":
+      return board.isRemoteBusy;
+    case "update":
+      return board.isUpdateBusy;
+    case "settings":
+      return board.isSettingsBusy;
+  }
+}
+
+function matchesKey(matches: readonly RemoteMatch[]): string {
+  return matches.map((match) => `${match.id}:${match.tag}`).join("|");
+}
 
 export async function start(this: Workbench): Promise<void> {
   await this.loadState();
@@ -88,7 +114,12 @@ export async function loadLocal(this: Workbench, isResetScroll = false): Promise
     if (this.selected?.source === "local") {
       const current = this.selected.asset;
       const latest = library.assets.find((asset) => asset.id === current.id);
-      if (latest && latest.modifiedMs !== current.modifiedMs) this.select({ source: "local", asset: latest });
+      if (latest && latest.modifiedMs !== current.modifiedMs) {
+        this.select({ source: "local", asset: latest });
+      } else if (latest && matchesKey(latest.remoteMatches) !== matchesKey(current.remoteMatches)) {
+        this.selected = { source: "local", asset: latest };
+        this.renderInspector();
+      }
     }
   } catch (error) {
     if (request !== this.localRequest) return;
@@ -181,7 +212,7 @@ export async function syncEvent(this: Workbench, kinds: Set<string>): Promise<vo
 }
 
 export async function operate(this: Workbench, kind: Operation, busyLabel: string, run: () => Promise<void>): Promise<void> {
-  if (this.hasAnyBusy) return;
+  if (isLaneBusy(this, laneOf(kind))) return;
   this.activeOps.set(kind, busyLabel);
   this.operationError = "";
   this.settingsNotice = "";
@@ -223,31 +254,13 @@ export function refreshControls(this: Workbench): void {
   if (updateDialog.open) this.renderUpdate();
 }
 
-export function quota(this: Workbench, label: string, glyph: Icon, value: number, max: number): HTMLElement {
-  const capacity = max > 0 ? max : 18;
-  const tone = value >= capacity ? " quota-full" : value >= capacity - 3 ? " quota-near" : "";
-  return element(
-    "span",
-    {
-      class: `quota${tone}`,
-      role: "meter",
-      "aria-label": `${label}: ${numberText(value)} of ${numberText(capacity)}`,
-      "aria-valuemin": 0,
-      "aria-valuenow": Math.min(value, capacity),
-      "aria-valuemax": capacity,
-    },
-    icon(glyph),
-    `${label} ${numberText(value)}/${numberText(capacity)}`
-  );
-}
-
 export function renderChrome(this: Workbench): void {
   const isLoaded = this.state !== null || this.inventory !== null;
   const displayName = nonEmpty(this.state?.user?.displayName) ?? "Connected";
   const offlineTitle = this.state?.authError ?? this.inventory?.authError ?? "Not connected to VRChat. Open VRCX and click Reconnect.";
   const statusClass = this.isConnected ? "connection-status connection-online" : isLoaded ? "connection-status connection-offline" : "connection-status";
-  const statusLabel = this.isConnected ? displayName : isLoaded ? "Disconnected" : "Connecting…";
-  const statusTitle = this.isConnected ? `Connected as ${displayName}` : isLoaded ? offlineTitle : "Connecting to VRChat…";
+  const statusLabel = this.isConnected ? displayName : isLoaded ? "VRCX disconnected" : "Connecting…";
+  const statusTitle = this.isConnected ? "Signed in through VRCX" : isLoaded ? offlineTitle : "Connecting through VRCX…";
   setContents(
     byId("connection"),
     element(
@@ -257,14 +270,9 @@ export function renderChrome(this: Workbench): void {
       element("span", { class: "truncate" }, statusLabel)
     )
   );
-  const counts = this.counts;
-  setContents(
-    byId("quotas"),
-    this.quota("Stickers", "sticker", counts.stickers, counts.stickersMax),
-    this.quota("Emojis", "emoji", counts.emojis, counts.emojisMax)
-  );
   const reconnectLabel = this.working("reconnect", "Reconnect");
-  this.reconnectButton.disabled = this.hasAnyBusy;
+  this.reconnectButton.disabled = this.isRemoteBusy;
+  this.reconnectButton.classList.toggle("primary-button", isLoaded && !this.isConnected);
   this.reconnectButton.title = reconnectLabel;
   this.reconnectButton.setAttribute("aria-label", reconnectLabel);
   const reconnectText = this.reconnectButton.querySelector(".button-label");
@@ -276,7 +284,8 @@ export function renderProgress(this: Workbench): void {
   const progress = byId("progress");
   const percent = this.updateProgress;
   const firstVisibleOp = this.visibleOps.values().next().value;
-  const isActive = percent !== null || firstVisibleOp !== undefined || this.state?.busy === true;
+  const isServerBusy = this.state?.localBusy === true || this.state?.remoteBusy === true || this.state?.updateBusy === true || this.state?.busy === true;
+  const isActive = percent !== null || firstVisibleOp !== undefined || isServerBusy;
   progress.hidden = !isActive;
   if (percent !== null) {
     progress.setAttribute("aria-valuenow", String(percent));
@@ -286,12 +295,13 @@ export function renderProgress(this: Workbench): void {
     progress.style.removeProperty("--progress-fill");
   }
   if (isActive) {
+    const serverMessage =
+      nonEmpty(this.state?.remoteBusyMessage) ??
+      nonEmpty(this.state?.localBusyMessage) ??
+      nonEmpty(this.state?.updateBusyMessage) ??
+      nonEmpty(this.state?.busyMessage);
     const label =
-      percent !== null
-        ? "Downloading update"
-        : firstVisibleOp !== undefined
-          ? (this.activeOps.get(firstVisibleOp) ?? "Working")
-          : (nonEmpty(this.state?.busyMessage) ?? "Working");
+      percent !== null ? "Downloading update" : firstVisibleOp !== undefined ? (this.activeOps.get(firstVisibleOp) ?? "Working") : (serverMessage ?? "Working");
     progress.setAttribute("role", "progressbar");
     progress.setAttribute("aria-label", label);
   }

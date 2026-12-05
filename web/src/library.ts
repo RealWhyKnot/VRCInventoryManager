@@ -1,5 +1,5 @@
 import { nonEmpty, dateText, decimalText, numberText } from "./format";
-import type { Folder, LocalAsset, RemoteItem, RootKind } from "./api";
+import type { Folder, LocalAsset, RemoteItem, RemoteMatch, RootKind } from "./api";
 import { button, element, icon, thumbnail } from "./dom";
 
 export const sources: readonly [RootKind, string][] = [
@@ -57,6 +57,17 @@ export const formatSize = (size: number, given?: string) => {
   return `${decimalText(amount)}\u00a0${unit}`;
 };
 
+export function matchKindLabel(tag: string): string {
+  const lower = tag.toLowerCase();
+  if (lower === "sticker") return "Sticker";
+  if (lower === "emojianimated") return "Animated emoji";
+  return "Emoji";
+}
+
+export function formatRemoteMatches(matches: readonly RemoteMatch[]): string {
+  return Array.from(new Set(matches.map((match) => matchKindLabel(match.tag)))).join(", ");
+}
+
 export function remoteKind(item: RemoteItem): "sticker" | "emoji" | "animated" {
   if (item.tag.toLowerCase() === "sticker") return "sticker";
   return item.tag.toLowerCase() === "emojianimated" || (item.frames ?? 0) > 1 ? "animated" : "emoji";
@@ -90,7 +101,12 @@ export function pathText(path: string, limit = 56): string {
   return `${head}…${tail.slice(-(limit - head.length - 1))}`;
 }
 
+function effectLabel(value: string): string {
+  return value === "zzz" ? "Zzz" : value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 export function localCard(asset: LocalAsset, isSelected: boolean, action: () => void): HTMLElement {
+  const matchLabel = asset.remoteMatches.length > 0 ? `Already on VRChat (${formatRemoteMatches(asset.remoteMatches)})` : "";
   const tile = element(
     "div",
     {
@@ -102,6 +118,7 @@ export function localCard(asset: LocalAsset, isSelected: boolean, action: () => 
       "data-key": `local:${asset.id}`,
     },
     thumbnail(asset.thumbUrl, "asset-thumbnail"),
+    matchLabel ? element("span", { class: "uploaded-badge", role: "img", "aria-label": matchLabel, title: matchLabel }, icon("check")) : null,
     asset.isAnimated || asset.isGif || asset.isSpriteSheet
       ? element("span", { class: "animation-badge numeric" }, icon("film"), asset.isGif ? "GIF" : asset.frames ? `${asset.frames}f` : "Anim")
       : null,
@@ -123,7 +140,7 @@ export function localCard(asset: LocalAsset, isSelected: boolean, action: () => 
   return tile;
 }
 
-export function remoteCard(item: RemoteItem, isSelected: boolean, isBusy: boolean, inspect: () => void, remove: () => void): HTMLElement {
+export function remoteCard(item: RemoteItem, isSelected: boolean, isRemoteBusy: boolean, inspect: () => void, remove: () => void): HTMLElement {
   const date = item.createdAt ? new Date(item.createdAt) : null;
   const validDate = date && Number.isFinite(date.getTime()) ? date : null;
   const kind = remoteKind(item);
@@ -131,7 +148,7 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isBusy: boolea
   const isAvailable = /^(available|complete|completed|ready|synced)$/i.test(status);
   const image = thumbnail(item.thumbUrl || item.previewUrl, "remote-thumbnail");
   const deleteButton = button(
-    `Delete ${item.name}`,
+    `Delete ${item.name} from VRChat`,
     "trash",
     (event) => {
       event.stopPropagation();
@@ -139,59 +156,61 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isBusy: boolea
     },
     {
       iconOnly: true,
-      class: "remote-delete",
+      class: "ghost-button remote-delete",
       title: "Delete from VRChat",
-      disabled: isBusy,
+      disabled: isRemoteBusy,
       key: `delete:${item.id}`,
     }
   );
-  const tagClass = `remote-tag${kind === "animated" ? " tag-animated" : ""}`;
-  const tagNode = element("span", { class: tagClass }, kind === "animated" ? "Animated" : remoteKindLabel(item));
-  const metaLeft = isAvailable ? tagNode : element("span", { class: "remote-tag-group" }, tagNode, element("span", { class: "remote-status-pending" }, status));
-  const row = element(
+  const shortKind = kind === "animated" ? "Animated" : remoteKindLabel(item);
+  const styleText = nonEmpty(item.animationStyle);
+  const tooltipParts = [
+    item.name,
+    remoteKindLabel(item),
+    styleText ? `Effect: ${effectLabel(styleText)}` : null,
+    kind === "animated" && item.frames
+      ? `${numberText(item.frames)} frames, ${numberText(item.fps ?? 15)} fps${
+          item.loopStyle ? ` (${item.loopStyle.toLowerCase() === "pingpong" ? "Ping-pong" : "Linear"})` : ""
+        }`
+      : null,
+    validDate ? `Uploaded ${dateText(validDate, true)}` : null,
+    !isAvailable ? `Status: ${status}` : null,
+    item.id,
+  ].filter((part): part is string => part !== null);
+  const tile = element(
     "div",
     {
       role: "listitem",
       tabindex: "0",
-      class: "remote-row",
-      title: item.name,
+      class: "remote-tile",
+      title: tooltipParts.join("\n"),
       "aria-current": isSelected ? "true" : undefined,
       "data-key": `remote:${item.id}`,
     },
     image,
+    kind === "animated" ? element("span", { class: "animation-badge numeric" }, icon("film"), item.frames ? `${item.frames}f` : "Anim") : null,
     element(
-      "span",
-      { class: "remote-text" },
-      element("span", { class: "remote-name truncate" }, item.name),
+      "div",
+      { class: "remote-tile-footer" },
       element(
         "span",
-        { class: "remote-meta" },
-        metaLeft,
-        validDate
-          ? element(
-              "time",
-              {
-                class: "remote-date numeric",
-                datetime: validDate.toISOString(),
-                title: dateText(validDate, true),
-              },
-              dateText(validDate)
-            )
-          : null
-      )
-    ),
-    deleteButton
+        { class: "remote-tile-label" },
+        element("span", { class: "remote-tag" }, shortKind),
+        !isAvailable ? element("span", { class: "remote-pending-dot", role: "img", "aria-label": status, title: status }) : null
+      ),
+      deleteButton
+    )
   );
-  row.addEventListener("click", (event) => {
+  tile.addEventListener("click", (event) => {
     if (event.target instanceof Node && deleteButton.contains(event.target)) return;
     inspect();
   });
-  row.addEventListener("keydown", (event) => {
-    if (event.target !== row) return;
+  tile.addEventListener("keydown", (event) => {
+    if (event.target !== tile) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       inspect();
     }
   });
-  return row;
+  return tile;
 }

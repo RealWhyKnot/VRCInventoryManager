@@ -24,7 +24,7 @@ use tokio_stream::{StreamExt, wrappers::BroadcastStream};
 use url::Url;
 use vrcim_core::{image_pipeline::ImageBytes, updater::hidden_command};
 
-use crate::state::{App, Snapshot, same_path};
+use crate::state::{App, BusyScope, Snapshot, same_path};
 
 mod local;
 mod remote;
@@ -212,18 +212,18 @@ async fn settings(
     Json(request): Json<SettingsPatch>,
 ) -> ApiResult<Json<Snapshot>> {
     {
-        let _operation = app.begin("Saving settings…")?;
-        let mut settings = app.read().settings.clone();
-        if let Some(include_subfolders) = request.include_subfolders {
-            settings.include_subfolders = include_subfolders;
-        }
-        if let Some(update_check) = request.update_check {
-            settings.update_check = update_check;
-        }
-        if let SkippedUpdatePatch::Replace(skipped) = request.skipped_update {
-            settings.skipped_update = skipped;
-        }
-        app.save(&settings)?;
+        let _operation = app.begin_scope(BusyScope::Settings, "Saving settings…")?;
+        let settings = app.update_settings(|settings| {
+            if let Some(include_subfolders) = request.include_subfolders {
+                settings.include_subfolders = include_subfolders;
+            }
+            if let Some(update_check) = request.update_check {
+                settings.update_check = update_check;
+            }
+            if let SkippedUpdatePatch::Replace(skipped) = request.skipped_update {
+                settings.skipped_update = skipped;
+            }
+        })?;
         let mut data = app.write();
         if !settings.update_check
             || data
@@ -233,7 +233,6 @@ async fn settings(
         {
             data.update = None;
         }
-        data.settings = settings;
     }
     app.notify("update");
     Ok(Json(app.snapshot()))
@@ -258,28 +257,24 @@ async fn update_action(
     Json(request): Json<UpdateRequest>,
 ) -> ApiResult<Json<Snapshot>> {
     {
-        let _operation = app.begin(match request.action {
-            UpdateAction::Install => "Downloading update…",
-            UpdateAction::Check => "Checking for updates…",
-            UpdateAction::Later | UpdateAction::Skip => "Saving update preference…",
-        })?;
+        let _operation = app.begin_scope(
+            BusyScope::Update,
+            match request.action {
+                UpdateAction::Install => "Downloading update…",
+                UpdateAction::Check => "Checking for updates…",
+                UpdateAction::Later | UpdateAction::Skip => "Saving update preference…",
+            },
+        )?;
         match request.action {
             UpdateAction::Check => app.check_update(true).await?,
             UpdateAction::Later => app.write().update = None,
             UpdateAction::Skip => {
-                let (mut settings, tag) = {
-                    let data = app.read();
-                    (
-                        data.settings.clone(),
-                        data.update.as_ref().map(|offer| offer.tag.clone()),
-                    )
-                };
+                let tag = app.read().update.as_ref().map(|offer| offer.tag.clone());
                 if let Some(tag) = tag {
-                    settings.skipped_update = Some(tag);
-                    app.save(&settings)?;
-                    let mut data = app.write();
-                    data.settings = settings;
-                    data.update = None;
+                    app.update_settings(|settings| {
+                        settings.skipped_update = Some(tag);
+                    })?;
+                    app.write().update = None;
                 }
             }
             UpdateAction::Install => {

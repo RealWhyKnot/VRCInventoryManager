@@ -67,10 +67,6 @@
   aspect-ratio: 1;
 }
 
-.loading-list .loading-block {
-  min-block-size: 54px;
-}
-
 .drop-zone {
   position: absolute;
   z-index: var(--layer-drop);
@@ -384,32 +380,30 @@ dialog::backdrop {
   }
 
   .primary-button:hover:not(:disabled, [aria-disabled="true"]) {
-    border-color: var(--color-accent-hover);
-    background: var(--color-accent-hover);
+    border-color: var(--color-accent-fill-hover);
+    background: var(--color-accent-fill-hover);
   }
 
   .danger-button:hover:not(:disabled, [aria-disabled="true"]),
   .remote-delete:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--color-danger);
     background: var(--color-danger-subtle);
+    color: var(--color-danger-text);
   }
 
   .danger-primary:hover:not(:disabled, [aria-disabled="true"]) {
-    border-color: var(--color-danger-text);
-    background: var(--color-danger-text);
+    border-color: var(--color-danger-hover);
+    background: var(--color-danger-hover);
   }
 
-  .asset-tile:hover {
+  .asset-tile:hover,
+  .remote-tile:hover {
     border-color: var(--color-border-strong);
     background: var(--color-surface-hover);
   }
 
-  .remote-row:hover {
-    background: var(--color-surface-hover);
-  }
-
   .asset-tile[aria-current="true"]:hover,
-  .remote-row[aria-current="true"]:hover {
+  .remote-tile[aria-current="true"]:hover {
     border-color: var(--color-accent);
     background: var(--color-accent-subtle);
   }
@@ -424,21 +418,20 @@ dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .folder-bar,
-  .search-row {
-    grid-template-columns: minmax(0, 1fr) 88px;
+  .folders-head {
+    gap: var(--space-2);
+  }
+}
+
+@media (width >= 1320px) {
+  .remote-filters,
+  .remote-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .folder-browse {
+  .remote-filters .button {
+    justify-content: center;
     padding-inline: var(--space-1);
-  }
-
-  .search-row .switch-label {
-    gap: 2px;
-  }
-
-  .quotas {
-    gap: var(--space-5);
   }
 }
 
@@ -459,7 +452,7 @@ dialog::backdrop {
   .switch-track,
   .switch-knob,
   .asset-tile,
-  .remote-row {
+  .remote-tile {
     transition: none !important;
   }
 }

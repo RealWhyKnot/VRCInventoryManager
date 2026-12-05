@@ -1,8 +1,12 @@
 use std::{
+    collections::HashMap,
     fs,
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    sync::{
+        Arc, RwLock, RwLockReadGuard, RwLockWriteGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -14,8 +18,8 @@ use vrcim_core::{
     local_assets::{self, LocalAsset},
     paths::{KnownFolders, UserPaths, read_vrcx_version},
     settings::{Settings, SettingsStore},
-    updater::{Release, ReleaseVersion, Updater},
-    vrchat_api::{HttpError, INVENTORY_LIMIT, RemoteItem, User, VrchatApi, counts},
+    updater::{Release, Updater},
+    vrchat_api::{HttpError, RemoteItem, User, VrchatApi},
     vrcx_cookies,
 };
 
@@ -25,11 +29,25 @@ use crate::{
     routes::{ApiError, ApiResult},
 };
 
+mod matching;
 mod roots;
+mod snapshot;
 
+pub(crate) use matching::{
+    RemoteMatchView, local_hash_key, local_sprite_frames, remote_hash_key, remote_sprite_frames,
+};
 pub(crate) use roots::RootKind;
+pub(crate) use snapshot::Snapshot;
 
 pub(crate) type App = Arc<AppState>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BusyScope {
+    Local,
+    Remote,
+    Update,
+    Settings,
+}
 
 pub(crate) struct AppState {
     pub paths: UserPaths,
@@ -42,8 +60,17 @@ pub(crate) struct AppState {
     pub image_gate: Semaphore,
     pub events: broadcast::Sender<Event>,
     pub shutdown: watch::Sender<bool>,
+    pub local_hashes: RwLock<HashMap<String, u64>>,
+    pub remote_hashes: RwLock<HashMap<String, u64>>,
+    pub uploaded_links: RwLock<HashMap<String, Vec<String>>>,
+    match_dirty: AtomicBool,
     data: RwLock<Data>,
-    gate: Mutex<()>,
+    local_gate: Mutex<()>,
+    remote_gate: Mutex<()>,
+    update_gate: Mutex<()>,
+    settings_gate: Mutex<()>,
+    settings_write_lock: std::sync::Mutex<()>,
+    warm_gate: Mutex<()>,
 }
 
 pub(crate) struct Data {
@@ -53,7 +80,9 @@ pub(crate) struct Data {
     pub assets: Arc<Vec<LocalAsset>>,
     pub imported: Vec<PathBuf>,
     pub settings: Settings,
-    pub busy_message: Option<String>,
+    pub local_busy: Option<String>,
+    pub remote_busy: Option<String>,
+    pub update_busy: Option<String>,
     pub user: Option<User>,
     pub auth_error: Option<String>,
     pub version: String,
@@ -121,10 +150,10 @@ impl AppState {
         let user = fixture.as_ref().and_then(Fixture::user);
         let auth_error = fixture.as_ref().and_then(Fixture::auth_error);
         let update = fixture.as_ref().and_then(Fixture::release);
-        let busy_message = (mode == Some(Mode::Loading)).then(|| "Loading inventory…".into());
+        let loading_message = (mode == Some(Mode::Loading)).then(|| "Loading inventory…".into());
         let updater = Updater::new(executable, paths.local(), VERSION)?;
         let kind = RootKind::from_path(&root, &known);
-        Ok(Arc::new(Self {
+        let app = Arc::new(Self {
             paths,
             store,
             updater,
@@ -141,6 +170,10 @@ impl AppState {
             image_gate: Semaphore::new(8),
             events: broadcast::channel(128).0,
             shutdown: watch::channel(false).0,
+            local_hashes: RwLock::new(HashMap::new()),
+            remote_hashes: RwLock::new(HashMap::new()),
+            uploaded_links: RwLock::new(HashMap::new()),
+            match_dirty: AtomicBool::new(false),
             data: RwLock::new(Data {
                 known,
                 kind,
@@ -148,7 +181,9 @@ impl AppState {
                 assets: Arc::new(assets),
                 imported: Vec::new(),
                 settings,
-                busy_message,
+                local_busy: loading_message.clone(),
+                remote_busy: loading_message,
+                update_busy: None,
                 user,
                 auth_error,
                 version,
@@ -156,8 +191,17 @@ impl AppState {
                 items: Arc::new(items),
                 update,
             }),
-            gate: Mutex::new(()),
-        }))
+            local_gate: Mutex::new(()),
+            remote_gate: Mutex::new(()),
+            update_gate: Mutex::new(()),
+            settings_gate: Mutex::new(()),
+            settings_write_lock: std::sync::Mutex::new(()),
+            warm_gate: Mutex::new(()),
+        });
+        if app.fixture.is_some() && mode != Some(Mode::Loading) {
+            app.prewarm_fixture_hashes();
+        }
+        Ok(app)
     }
 
     pub(crate) fn read(&self) -> RwLockReadGuard<'_, Data> {
@@ -186,8 +230,19 @@ impl AppState {
         });
     }
 
+    #[cfg(test)]
     pub(crate) fn begin(&self, message: &str) -> ApiResult<Operation<'_>> {
-        let Ok(guard) = self.gate.try_lock() else {
+        self.begin_scope(BusyScope::Remote, message)
+    }
+
+    pub(crate) fn begin_scope(&self, scope: BusyScope, message: &str) -> ApiResult<Operation<'_>> {
+        let gate = match scope {
+            BusyScope::Local => &self.local_gate,
+            BusyScope::Remote => &self.remote_gate,
+            BusyScope::Update => &self.update_gate,
+            BusyScope::Settings => &self.settings_gate,
+        };
+        let Ok(guard) = gate.try_lock() else {
             return Err(ApiError::conflict("Another operation is in progress."));
         };
         if self
@@ -197,29 +252,55 @@ impl AppState {
         {
             return Err(ApiError::conflict("The inventory is still loading."));
         }
-        self.write().busy_message = Some(message.into());
-        self.notify("state");
+        match scope {
+            BusyScope::Local => {
+                self.write().local_busy = Some(message.into());
+                self.notify("state");
+            }
+            BusyScope::Remote => {
+                self.write().remote_busy = Some(message.into());
+                self.notify("state");
+            }
+            BusyScope::Update => {
+                self.write().update_busy = Some(message.into());
+                self.notify("state");
+            }
+            BusyScope::Settings => {}
+        }
         Ok(Operation {
             app: self,
+            scope,
             _guard: guard,
         })
     }
 
-    pub(crate) fn save(&self, settings: &Settings) -> Result<()> {
+    fn save(&self, settings: &Settings) -> Result<()> {
         if let Some(store) = &self.store {
             store.save(settings)?;
         }
         Ok(())
     }
 
+    pub(crate) fn update_settings(&self, mutate: impl FnOnce(&mut Settings)) -> Result<Settings> {
+        let _guard = self
+            .settings_write_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut settings = self.read().settings.clone();
+        mutate(&mut settings);
+        self.save(&settings)?;
+        self.write().settings = settings.clone();
+        Ok(settings)
+    }
+
     pub(crate) async fn startup(self: App) {
         if self.fixture.is_some() {
             return;
         }
-        let Ok(_operation) = self.begin("Loading inventory…") else {
-            return;
-        };
-        let load = async {
+        let local_task = async {
+            let Ok(_guard) = self.begin_scope(BusyScope::Local, "Scanning local files…") else {
+                return;
+            };
             let (root, excluded) = {
                 let data = self.read();
                 (data.root.clone(), same_path(&data.root, &data.known.photos))
@@ -227,11 +308,19 @@ impl AppState {
             if let Ok(assets) = self.scan(root, excluded, Vec::new()).await {
                 self.write().assets = Arc::new(assets);
                 self.notify("local");
+                Arc::clone(&self).warm_match_hashes();
             } else {
                 tracing::warn!("Could not scan the local folder.");
             }
         };
-        tokio::join!(load, self.reconnect());
+        let remote_task = async {
+            let Ok(_guard) = self.begin_scope(BusyScope::Remote, "Connecting to VRChat…") else {
+                return;
+            };
+            self.reconnect().await;
+            Arc::clone(&self).warm_match_hashes();
+        };
+        tokio::join!(local_task, remote_task);
         self.updater.clean_up().await;
         let enabled = self.read().settings.update_check;
         if enabled && self.check_update(false).await.is_err() {
@@ -269,13 +358,21 @@ impl AppState {
         Ok(assets)
     }
 
+    fn notify_remote_updated(&self) {
+        self.notify("remote");
+        if !self.read().assets.is_empty() {
+            self.match_dirty.store(true, Ordering::Release);
+            self.notify("local");
+        }
+    }
+
     pub(crate) async fn reconnect(&self) {
         if let Some(fixture) = &self.fixture {
             let mut data = self.write();
             data.user = fixture.user();
             data.auth_error = fixture.auth_error();
             drop(data);
-            self.notify("remote");
+            self.notify_remote_updated();
             return;
         }
         let paths = self.paths.clone();
@@ -314,13 +411,13 @@ impl AppState {
         drop(data);
         self.remote_thumbs.clear();
         self.remote_previews.clear();
-        self.notify("remote");
+        self.notify_remote_updated();
     }
 
     pub(crate) async fn refresh_remote(&self) -> Result<()> {
         if self.fixture.is_some() {
             anyhow::ensure!(self.read().user.is_some(), "Reconnect to VRChat first.");
-            self.notify("remote");
+            self.notify_remote_updated();
             return Ok(());
         }
         let api = self
@@ -332,7 +429,7 @@ impl AppState {
         self.write().items = Arc::new(items);
         self.remote_thumbs.clear();
         self.remote_previews.clear();
-        self.notify("remote");
+        self.notify_remote_updated();
         Ok(())
     }
 
@@ -352,46 +449,11 @@ impl AppState {
         Ok(())
     }
 
-    pub(crate) fn snapshot(&self) -> Snapshot {
-        let data = self.read();
-        let (stickers, emojis) = counts(&data.items);
-        Snapshot {
-            version: VERSION,
-            is_installed: self.fixture.is_none() && self.updater.is_installed(),
-            busy: data.busy_message.is_some(),
-            busy_message: data.busy_message.clone(),
-            account: Account {
-                connected: data.user.is_some(),
-                auth_error: data.auth_error.clone(),
-                user: data.user.clone(),
-            },
-            vrcx_version: data.version.clone(),
-            selected_root_kind: data.kind,
-            local_root: data.root.clone(),
-            include_subfolders: data.settings.include_subfolders,
-            known_folders: data.known.clone(),
-            settings: SettingsView::from(&data.settings),
-            counts: Counts {
-                stickers,
-                emojis,
-                stickers_max: INVENTORY_LIMIT,
-                emojis_max: INVENTORY_LIMIT,
-            },
-            update_offer: data.update.as_ref().map(|offer| UpdateOffer {
-                version: ReleaseVersion::parse(&offer.tag)
-                    .map_or_else(|| offer.tag.clone(), |version| version.to_string()),
-                tag: offer.tag.clone(),
-                html_url: offer.html_url.clone(),
-                is_beta: offer.prerelease,
-            }),
-        }
-    }
-
     pub(crate) async fn import_paths(&self, paths: Vec<PathBuf>) -> ApiResult<()> {
         if paths.len() > 256 {
             return Err(ApiError::bad("Choose up to 256 files or folders at once."));
         }
-        let _operation = self.begin("Importing images…")?;
+        let _operation = self.begin_scope(BusyScope::Local, "Importing images…")?;
         let mut files = Vec::new();
         let mut directories = Vec::new();
         for path in paths {
@@ -409,13 +471,12 @@ impl AppState {
                 "None of the selected files or folders are available.",
             ));
         }
-        let (mut root, mut kind, mut imported, mut settings, known) = {
+        let (mut root, mut kind, mut imported, known) = {
             let data = self.read();
             (
                 data.root.clone(),
                 data.kind,
                 data.imported.clone(),
-                data.settings.clone(),
                 data.known.clone(),
             )
         };
@@ -449,14 +510,15 @@ impl AppState {
                 imported.clone(),
             )
             .await?;
-        settings.local_root = root.to_string_lossy().into_owned();
-        self.save(&settings)?;
+        let local_root = root.to_string_lossy().into_owned();
+        self.update_settings(|settings| {
+            settings.local_root = local_root;
+        })?;
         let mut data = self.write();
         data.root = root;
         data.kind = kind;
         data.assets = Arc::new(assets);
         data.imported = imported;
-        data.settings = settings;
         drop(data);
         self.local_thumbs.clear();
         self.notify("local");
@@ -484,77 +546,28 @@ fn valid_image_path(path: &Path) -> bool {
 
 pub(crate) struct Operation<'app> {
     app: &'app AppState,
+    scope: BusyScope,
     _guard: MutexGuard<'app, ()>,
 }
 
 impl Drop for Operation<'_> {
     fn drop(&mut self) {
-        self.app.write().busy_message = None;
-        self.app.notify("state");
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Snapshot {
-    version: &'static str,
-    is_installed: bool,
-    busy: bool,
-    busy_message: Option<String>,
-    #[serde(flatten)]
-    account: Account,
-    vrcx_version: String,
-    selected_root_kind: RootKind,
-    local_root: PathBuf,
-    include_subfolders: bool,
-    known_folders: KnownFolders,
-    settings: SettingsView,
-    counts: Counts,
-    update_offer: Option<UpdateOffer>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Account {
-    connected: bool,
-    auth_error: Option<String>,
-    user: Option<User>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SettingsView {
-    local_root: String,
-    update_check: bool,
-    skipped_update: Option<String>,
-}
-
-impl From<&Settings> for SettingsView {
-    fn from(settings: &Settings) -> Self {
-        Self {
-            local_root: settings.local_root.clone(),
-            update_check: settings.update_check,
-            skipped_update: settings.skipped_update.clone(),
+        match self.scope {
+            BusyScope::Local => {
+                self.app.write().local_busy = None;
+                self.app.notify("state");
+            }
+            BusyScope::Remote => {
+                self.app.write().remote_busy = None;
+                self.app.notify("state");
+            }
+            BusyScope::Update => {
+                self.app.write().update_busy = None;
+                self.app.notify("state");
+            }
+            BusyScope::Settings => {}
         }
     }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Counts {
-    stickers: usize,
-    stickers_max: usize,
-    emojis: usize,
-    emojis_max: usize,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdateOffer {
-    version: String,
-    tag: String,
-    html_url: String,
-    is_beta: bool,
 }
 
 pub(crate) fn read_asset(path: &Path) -> Result<Vec<u8>> {

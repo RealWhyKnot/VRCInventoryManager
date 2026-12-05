@@ -85,12 +85,10 @@ export class Workbench {
   operate = session.operate;
   working = session.working;
   refreshControls = session.refreshControls;
-  quota = session.quota;
   renderChrome = session.renderChrome;
   renderProgress = session.renderProgress;
 
   renderLocalTools = library.renderLocalTools;
-  renderFolderBar = library.renderFolderBar;
   renderRemoteTools = library.renderRemoteTools;
   renderLocal = library.renderLocal;
   renderFolders = library.renderFolders;
@@ -112,6 +110,7 @@ export class Workbench {
 
   renderBackdrop = preview.renderBackdrop;
   select = preview.select;
+  jumpToRemote = preview.jumpToRemote;
   renderStage = preview.renderStage;
   renderInspector = preview.renderInspector;
   localInspector = preview.localInspector;
@@ -164,13 +163,18 @@ export class Workbench {
       if (localScroll.scrollHeight - localScroll.scrollTop - localScroll.clientHeight < 320) this.loadMoreLocal();
     });
     rootSearch.addEventListener("input", () => this.debounceSearch());
+    byId("folders-toggle").addEventListener("click", () => {
+      this.isFolderExpanded = !this.isFolderExpanded;
+      this.renderFolders();
+    });
     subfolders.addEventListener("click", (event) => {
-      if (this.hasAnyBusy) event.preventDefault();
+      if (this.isSettingsBusy) event.preventDefault();
     });
     subfolders.addEventListener("change", () => {
       const isNext = subfolders.checked;
-      void this.operate("local", "Updating file list…", async () => {
+      void this.operate("settings", "Updating file list…", async () => {
         const state = await api.settings({ includeSubfolders: isNext });
+        this.state = state;
         this.shouldIncludeSubfolders = state.includeSubfolders;
         this.visibleLimit = pageSize;
         await this.loadLocal();
@@ -202,6 +206,20 @@ export class Workbench {
     return this.state?.connected ?? this.inventory?.connected ?? false;
   }
 
+  get isLocalBusy(): boolean {
+    return this.activeOps.has("local") || this.activeOps.has("browse") || this.state?.localBusy === true;
+  }
+
+  get isRemoteBusy(): boolean {
+    return (
+      this.activeOps.has("remote") ||
+      this.activeOps.has("upload") ||
+      this.activeOps.has("delete") ||
+      this.activeOps.has("reconnect") ||
+      this.state?.remoteBusy === true
+    );
+  }
+
   get isUploading(): boolean {
     return this.activeOps.has("upload");
   }
@@ -211,11 +229,15 @@ export class Workbench {
   }
 
   get isUpdateBusy(): boolean {
-    return this.activeOps.has("update");
+    return this.activeOps.has("update") || this.state?.updateBusy === true;
+  }
+
+  get isSettingsBusy(): boolean {
+    return this.activeOps.has("settings");
   }
 
   get hasAnyBusy(): boolean {
-    return this.activeOps.size > 0 || this.state?.busy === true;
+    return this.isLocalBusy || this.isRemoteBusy || this.isUpdateBusy || this.isSettingsBusy || this.state?.busy === true;
   }
 
   get counts(): Counts {

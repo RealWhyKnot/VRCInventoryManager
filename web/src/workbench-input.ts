@@ -5,8 +5,9 @@ import { type PreviewItem } from "./playback";
 import type { Workbench } from "./workbench";
 import { type Scope, pageSize, dropLimit, rootSearch, settingsDialog, deleteDialog, updateDialog, errorText, readFile } from "./workbench-shared";
 
-function localGridColumns(): number {
-  const grid = byId("local-collection").querySelector(".asset-grid");
+function gridColumns(scope: Scope): number {
+  const container = byId(scope === "local" ? "local-collection" : "remote-collection");
+  const grid = container.querySelector(scope === "local" ? ".asset-grid" : ".remote-grid");
   if (!grid) return 1;
   const template = window.getComputedStyle(grid).gridTemplateColumns.trim();
   if (template && template !== "none") {
@@ -40,6 +41,7 @@ export function handleKeys(this: Workbench, event: KeyboardEvent): void {
     return;
   }
   if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
+  if (target instanceof HTMLElement && target.closest("button, a") && !target.closest('[role="listitem"]')) return;
   const focusScope = target instanceof HTMLElement ? target.closest(".remote-scroll, .local-scroll") : null;
   const focusedKey = target instanceof HTMLElement ? target.getAttribute("data-key") : null;
   if (focusedKey && (!focusScope || !/^(local|remote):/.test(focusedKey))) return;
@@ -62,15 +64,12 @@ export function handleKeys(this: Workbench, event: KeyboardEvent): void {
     next = items.length - 1;
   } else if (index < 0) {
     next = key === "ArrowLeft" || key === "ArrowUp" ? items.length - 1 : 0;
-  } else if (scope === "local") {
-    const columns = localGridColumns();
+  } else {
+    const columns = gridColumns(scope);
     if (key === "ArrowLeft") next = Math.max(0, index - 1);
     else if (key === "ArrowRight") next = Math.min(items.length - 1, index + 1);
     else if (key === "ArrowUp") next = index - columns >= 0 ? index - columns : index;
     else next = Math.min(items.length - 1, index + columns);
-  } else {
-    const delta = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
-    next = Math.min(items.length - 1, Math.max(0, index + delta));
   }
   const item = items[next];
   if (!item || item.source === "drop") return;
@@ -153,8 +152,8 @@ export function importPaths(this: Workbench, paths: string[]): void {
     this.toast("Couldn’t read the dropped files.", "error");
     return;
   }
-  if (this.hasAnyBusy) {
-    this.toast("Wait for the current action to finish before dropping files.", "error");
+  if (this.isLocalBusy) {
+    this.toast("Wait for the current folder scan to finish before dropping files.", "error");
     return;
   }
   this.isDropExpected = false;
