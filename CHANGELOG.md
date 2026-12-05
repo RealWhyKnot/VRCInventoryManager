@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Add locks, matching, visual grid (dfdde3f)
+- Redesign UI with whyknot.dev icon (d886090)
+
 ### Changed
 
 - **deps:** Bump stylelint-config-std (09f57cf)
