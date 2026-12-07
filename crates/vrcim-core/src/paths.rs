@@ -269,7 +269,10 @@ mod tests {
     fn reads_path_overrides_in_supported_encodings() {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("config.json");
-        let json = r#"{"picture_output_folder":"Photos 📷","VRCX_DatabaseLocation":"データ.db"}"#;
+        let json = concat!(
+            r#"{"picture_output_folder":"Photos 📷","#,
+            r#""VRCX_DatabaseLocation":"データ.db"}"#,
+        );
         let utf8_bom = [b"\xef\xbb\xbf".as_slice(), json.as_bytes()].concat();
         let utf16_little_endian = [0xff, 0xfe]
             .into_iter()
