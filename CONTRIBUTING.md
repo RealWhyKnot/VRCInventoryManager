@@ -10,17 +10,16 @@ Link the issue where we settled the approach in the PR description.
 
 ### Setting up
 
-Set up Rust, Node.js and Pageframe using the [build instructions](README.md#build-from-source). Turn on the repository's hooks after cloning.
+Set up Rust, Node.js and Pageframe using the [build instructions](README.md#build-from-source), then build.
 
 ```powershell
-git config core.hooksPath .githooks
 .\build.ps1
 ```
 
 ### Checks
 
-Run `npm ci` first, then `./.github/lint/lint.ps1` to build the frontend and run the Rust tests and frontend, Rust and PowerShell lints. The pre-push hook also checks shell style, Rust style, workflows and dependencies. Those checks need Git Bash, ShellCheck, shfmt, actionlint, zizmor, typos, Gitleaks and cargo-deny on PATH. The PowerShell linter needs PSScriptAnalyzer and the common style check uses Python.
+Run `npm ci` first. Before you open a PR, run `npm run lint`, `npm run typecheck`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`.
 
 ### Commits
 
-Commit subjects look like `type(scope): summary`, where `type` is one of `feat`, `fix`, `chore`, `ci`, `docs`, `refactor`, `revert`, `test`, `perf`, `diag` or `style`. The commit-msg hook checks the format. Releases are described in [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
+Commit subjects look like `type(scope): summary`, where `type` is one of `feat`, `fix`, `chore`, `ci`, `docs`, `refactor`, `revert`, `test`, `perf`, `diag` or `style`. Releases are described in [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).

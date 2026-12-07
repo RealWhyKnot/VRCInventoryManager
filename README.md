@@ -1,7 +1,6 @@
 <p align="center"><img src=".github/assets/banner.png" alt="VRCInventoryManager" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/RealWhyKnot/VRCInventoryManager/ci.yml?branch=main&label=ci&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
   <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RealWhyKnot/VRCInventoryManager?label=release&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
   <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RealWhyKnot/VRCInventoryManager/total?label=downloads&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
   <img alt="Windows x64" src="https://img.shields.io/badge/platform-windows%20x64-2dd4bf?style=flat-square&labelColor=0f1419">

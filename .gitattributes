@@ -4,7 +4,6 @@
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf
 *.psd1 text eol=crlf
-.github/lint/** text eol=lf
 .editorconfig text eol=lf
 .shellcheckrc text eol=lf
 Directory.Build.props text eol=lf
@@ -13,7 +12,6 @@ Directory.Build.targets text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 *.sh text eol=lf
-.githooks/* text eol=lf
 *.nsi text eol=crlf
 *.bash text eol=lf
 *.sh.tpl text eol=lf

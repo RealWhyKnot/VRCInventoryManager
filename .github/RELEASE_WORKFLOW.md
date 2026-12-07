@@ -16,7 +16,3 @@ A tag with a suffix, like `vYYYY.M.D.N-beta`, runs the same workflow. The GitHub
 ## Nightly beta
 
 `.github/workflows/nightly-beta.yml` runs on a schedule and on demand. When there are commits after the latest reachable release tag, it creates the next `-beta` tag, and pushing that tag starts the release workflow.
-
-## Nightly validation
-
-`.github/workflows/nightly-tidy.yml` runs the full lint, the tests and the release packaging every night. It uploads the zip, installer, integrity manifest and checksums as workflow artifacts and doesn't publish a GitHub release.
