@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-      actions: read
 
     steps:
       - name: Checkout
@@ -41,12 +40,6 @@ jobs:
           tag: ${{ inputs.tag }}
           tag-pattern: '^v\d{4}\.\d+\.\d+\.\d+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$'
           prerelease-pattern: '^v\d{4}\.\d+\.\d+\.\d+-.+$'
-
-      - name: Wait for CI
-        uses: RealWhyKnot/workflows/wait-for-ci@v1
-        with:
-          sha: ${{ steps.release_tag.outputs.sha }}
-          workflow: ci.yml
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1

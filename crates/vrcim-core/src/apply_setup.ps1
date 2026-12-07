@@ -1,4 +1,5 @@
 #!/usr/bin/env pwsh
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [int] $ProcessId = 0,
