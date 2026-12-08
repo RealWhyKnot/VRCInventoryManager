@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- style: wrap long test json literal (f34b579)
+
 ### Added
 
 - Add locks, matching, visual grid (dfdde3f)
