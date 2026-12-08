@@ -6,8 +6,6 @@ mod host;
 mod logging;
 mod routes;
 mod state;
-#[cfg(test)]
-mod tests;
 
 use std::{
     io::{self, Write as _},

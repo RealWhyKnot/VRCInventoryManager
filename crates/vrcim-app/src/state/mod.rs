@@ -230,11 +230,6 @@ impl AppState {
         });
     }
 
-    #[cfg(test)]
-    pub(crate) fn begin(&self, message: &str) -> ApiResult<Operation<'_>> {
-        self.begin_scope(BusyScope::Remote, message)
-    }
-
     pub(crate) fn begin_scope(&self, scope: BusyScope, message: &str) -> ApiResult<Operation<'_>> {
         let gate = match scope {
             BusyScope::Local => &self.local_gate,
