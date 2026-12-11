@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **deps:** Bump windows-sys from 0.61.2 to 0.101.0 (#27) (464e3ed)
+- **deps:** Bump jiff from 1.0.3 to 1.1.0 (#28) (24c9156)
 
 ### Changed
 
