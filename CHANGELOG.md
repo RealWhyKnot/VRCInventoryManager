@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump globals from 17.14.0 to 17.15.0 (#25) (548dd2f)
+
+### Changed
+
 - **deps-dev:** Bump prettier from 3.10.1 to 3.10.2 (#24) (d98e16a)
 
 ### Changed
