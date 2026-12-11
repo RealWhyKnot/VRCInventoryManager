@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump prettier from 3.10.1 to 3.10.2 (#24) (d98e16a)
+
+### Changed
+
 - **deps:** Bump jiff from 1.0.3 to 1.1.0 (#28) (24c9156)
 
 ### Changed
