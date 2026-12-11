@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump windows-sys from 0.61.2 to 0.101.0 (#27) (464e3ed)
+
+### Changed
+
 - **deps:** Bump actions/setup-node from 7.1.0 to 7.2.0 (#23) (b8704c9)
 
 ### Changed
