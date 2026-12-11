@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump stylelint from 18.1.0 to 18.2.0 (#26) (b96fe98)
+
+### Changed
+
 - **deps-dev:** Bump globals from 17.14.0 to 17.15.0 (#25) (548dd2f)
 
 ### Changed
