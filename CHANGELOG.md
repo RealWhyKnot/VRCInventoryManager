@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump actions/setup-node from 7.1.0 to 7.2.0 (#23) (b8704c9)
+
+### Changed
+
 - style: wrap long test json literal (f34b579)
 
 ### Added
