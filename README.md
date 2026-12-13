@@ -1,34 +1,40 @@
-<p align="center"><img src=".github/assets/banner.png" alt="VRCInventoryManager" width="100%"></p>
-
 <p align="center">
-  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RealWhyKnot/VRCInventoryManager?label=release&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
-  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RealWhyKnot/VRCInventoryManager/total?label=downloads&style=flat-square&labelColor=0f1419&color=2dd4bf"></a>
-  <img alt="Windows x64" src="https://img.shields.io/badge/platform-windows%20x64-2dd4bf?style=flat-square&labelColor=0f1419">
-  <a href="https://github.com/RealWhyKnot/Pageframe"><img alt="Powered by Pageframe" src="https://img.shields.io/badge/powered%20by-Pageframe-2dd4bf?style=flat-square&labelColor=0f1419"></a>
-  <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-2dd4bf?style=flat-square&labelColor=0f1419"></a>
+  <img src=".github/assets/banner.png" alt="VRCInventoryManager" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest">Download</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/issues/new">Report a bug</a> ·
-  <a href=".github/SECURITY.md">Security</a>
+  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest"><img src=".github/assets/download.svg" alt="Download VRCInventoryManager"></a>
+  <a href="#browse-and-upload"><img src=".github/assets/uploads.svg" alt="Browse and upload"></a>
+  <a href="CHANGELOG.md"><img src=".github/assets/changelog.svg" alt="Changelog"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/RealWhyKnot/VRCInventoryManager?label=release&amp;style=flat&amp;labelColor=1f232a&amp;color=0f766e"></a>
+  <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RealWhyKnot/VRCInventoryManager/total?label=downloads&amp;style=flat&amp;labelColor=1f232a&amp;color=355663"></a>
 </p>
 
 Browse your VRChat screenshots, preview how stickers and emoji will look before uploading, and manage or delete uploads already on your account. The desktop UI renders natively with [Pageframe](https://github.com/RealWhyKnot/Pageframe).
 
 ## Install
 
-Download the setup file from the [latest release](https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest) (64-bit Windows, per-user install with Start menu shortcut), or unzip the `win-x64` archive for a portable copy and run `VRCInventoryManager.exe`.
+Choose a **64-bit Windows** build from the [latest release](https://github.com/RealWhyKnot/VRCInventoryManager/releases/latest).
 
-To manage remote VRChat uploads, sign in through [VRCX](https://github.com/vrcx-team/VRCX). VRCInventoryManager reuses VRCX's saved local session cookies; if your session expires, sign back into VRCX and click **Reconnect**. Local browsing works without VRCX.
+| Build         | How to start                                                                 |
+| ------------- | ---------------------------------------------------------------------------- |
+| **Installer** | Run setup. It installs for your user account and adds a Start menu shortcut. |
+| **Portable**  | Unzip the `win-x64` archive and run `VRCInventoryManager.exe`.               |
+
+> [!TIP]
+> You can browse local files without signing in. To manage VRChat uploads, sign in through [VRCX](https://github.com/vrcx-team/VRCX). VRCInventoryManager uses the session cookies VRCX saves on your PC.
+>
+> If your session expires, sign back into VRCX and click **Reconnect**.
 
 ## Browse and upload
 
-- Browse local photos, stickers, emoji, and prints with the folder tree, search, or drag-and-drop.
+- Browse **photos, stickers, emoji, and prints** with the folder tree, search, or drag-and-drop.
 - **Photos** reads `picture_output_folder` from `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat\config.json` (defaults to `Pictures\VRChat`; see the [VRChat config docs](https://docs.vrchat.com/docs/configuration-file)).
-- Preview GIFs and PNG sprite sheets on checkerboard, dark, or light backdrops, test all 27 animation styles, and override the upload loop style.
-- Page through your VRChat inventory, filter stickers or emoji, check slot quota gauges, and delete old uploads.
+- Preview **GIFs and PNG sprite sheets** on checkerboard, dark, or light backdrops, test all 27 animation styles, and override the upload loop style.
+- Page through your **VRChat inventory**, filter stickers or emoji, check slot quota gauges, and delete old uploads.
 
 ## Settings, updates, and logs
 
@@ -54,6 +60,8 @@ With [NSIS](https://nsis.sourceforge.io) installed, build the portable zip, inst
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks.
+
+[Report a bug](https://github.com/RealWhyKnot/VRCInventoryManager/issues/new) · [Report a security issue](.github/SECURITY.md)
 
 ## License
 

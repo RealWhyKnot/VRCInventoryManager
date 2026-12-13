@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="97" height="38" viewBox="0 0 97 38" role="img" aria-labelledby="title">
+  <title id="title">Changelog</title>
+  <path fill="#f8fbfa" d="M11 2h75a9 9 0 0 1 9 9v13l-12 12H11a9 9 0 0 1-9-9V11a9 9 0 0 1 9-9Z" stroke="#596274" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M11 2h75a9 9 0 0 1 9 9v13l-12 12H11a9 9 0 0 1-9-9V11a9 9 0 0 1 9-9Z" fill="#1f232a" stroke="#f8fbfa" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M82 35.5v-6a7 7 0 0 1 7-7h6Z" fill="#2dd4bf"/>
+  <text x="46.5" y="23.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#fff">Changelog</text>
+</svg>
