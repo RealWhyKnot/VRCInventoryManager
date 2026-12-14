@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Start updater PowerShell from System32 (2252e59)
+
 ---
 
 ## v2026.12.13.0 - 2026-12-13
