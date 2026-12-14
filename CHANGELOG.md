@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+---
+
+## v2026.12.13.0 - 2026-12-13
+
 ### Changed
 
 - **deps-dev:** Bump stylelint from 18.1.0 to 18.2.0 (#26) (b96fe98)
