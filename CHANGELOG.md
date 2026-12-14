@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **deps:** Bump cross-spawn and minimatch (7f74418)
+
 ### Fixed
 
 - Start updater PowerShell from System32 (2252e59)
