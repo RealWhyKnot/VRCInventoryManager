@@ -1,5 +1,7 @@
 use std::{
-    env, fmt,
+    env,
+    ffi::OsStr,
+    fmt,
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -427,7 +429,7 @@ impl Updater {
         file.write_all("\u{feff}".as_bytes())?;
         file.write_all(script.as_bytes())?;
         drop(file);
-        let mut helper = hidden_command("powershell.exe")
+        let mut helper = hidden_command(windows_powershell())
             .current_dir(env::temp_dir())
             .args([
                 "-NoLogo",
@@ -489,7 +491,15 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
 }
 
 #[must_use]
-pub fn hidden_command(program: &str) -> Command {
+pub fn windows_powershell() -> PathBuf {
+    env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("powershell.exe"))
+}
+
+#[must_use]
+pub fn hidden_command(program: impl AsRef<OsStr>) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -503,12 +513,19 @@ pub fn hidden_command(program: &str) -> Command {
 }
 
 fn quote(path: &str) -> String {
-    format!(
-        "'{}'",
-        path.replace('\'', "''")
-            .replace('\u{2018}', "\u{2018}\u{2018}")
-            .replace('\u{2019}', "\u{2019}\u{2019}")
-    )
+    let mut quoted = String::with_capacity(path.len() + 2);
+    quoted.push('\'');
+    for character in path.chars() {
+        quoted.push(character);
+        if matches!(
+            character,
+            '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}'
+        ) {
+            quoted.push(character);
+        }
+    }
+    quoted.push('\'');
+    quoted
 }
 
 #[must_use]
