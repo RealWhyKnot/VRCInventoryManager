@@ -127,23 +127,15 @@ export function mountDrop(this: Workbench): void {
     if (dialogOpen()) return;
     this.isDropExpected = true;
     const files = Array.from(event.dataTransfer?.files ?? []);
-    if (files.length) void this.inspectDrop(files[0]).catch(() => logFailure("Background workbench-input operation failed"));
+    const paths = files.map((file): unknown => Reflect.get(file, "path")).filter((path): path is string => typeof path === "string" && path.length > 0);
+    if (paths.length) this.importPaths(paths);
+    else if (files.length) void this.inspectDrop(files[0]).catch(() => logFailure("Background workbench-input operation failed"));
   });
   window.addEventListener("dragover", (event) => {
     if (hasFiles(event)) event.preventDefault();
   });
   window.addEventListener("drop", (event) => {
     if (hasFiles(event)) event.preventDefault();
-  });
-  window.addEventListener("vrcim:file-drag", (event) => {
-    setDropVisible(event instanceof CustomEvent && event.detail === true && !dialogOpen());
-  });
-  window.addEventListener("vrcim:file-drop", (event) => {
-    setDropVisible(false);
-    if (dialogOpen()) return;
-    if (!(event instanceof CustomEvent)) return;
-    const paths: unknown = event.detail;
-    if (Array.isArray(paths) && paths.every((path: unknown) => typeof path === "string")) this.importPaths(paths);
   });
 }
 

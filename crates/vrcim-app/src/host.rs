@@ -1,11 +1,8 @@
 use std::{ffi::c_void, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
-use pageframe::{
-    events::{
-        Code, ImeEvent, Key, KeyEvent, KeyState, Modifiers, MouseEventButton, NamedKey, WheelDelta,
-    },
-    host::{ColorScheme, HostConfig, HostEvent, HostInputEvent, PageframeHost, Url, same_origin},
+use pageframe::host::{
+    ColorScheme, HostConfig, HostEvent, HostInputEvent, PageframeHost, Url, WinitInput, same_origin,
 };
 use windows::Win32::{
     Foundation::{COLORREF, HWND},
@@ -17,15 +14,14 @@ use windows::Win32::{
 };
 use winit::{
     application::ApplicationHandler,
-    data_transfer::{DataTransferSendBuilder, TypeHint},
+    data_transfer::{DataTransferId, TypeHint},
     dpi::{LogicalPosition, LogicalSize, PhysicalPosition},
-    event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent},
+    event::WindowEvent,
     event_loop::{
         ActiveEventLoop, AsyncRequestSerial, ControlFlow, DndAction, EventLoop,
         run_on_demand::EventLoopExtRunOnDemand,
     },
     icon::RgbaIcon,
-    keyboard::{Key as WindowKey, ModifiersState, PhysicalKey},
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{
         ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, Theme, Window,
@@ -46,9 +42,9 @@ pub(crate) fn run(url: &str, app: App, runtime: tokio::runtime::Handle) -> Resul
         url,
         view: None,
         error: None,
-        mods: Modifiers::empty(),
+        input: WinitInput::new(),
+        drag: None,
         drop_request: None,
-        clipboard_request: None,
     };
     event_loop.run_app_on_demand(&mut host)?;
     host.error.map_or(Ok(()), Err)
@@ -60,9 +56,9 @@ struct Desktop {
     url: Url,
     view: Option<View>,
     error: Option<anyhow::Error>,
-    mods: Modifiers,
-    drop_request: Option<AsyncRequestSerial>,
-    clipboard_request: Option<AsyncRequestSerial>,
+    input: WinitInput,
+    drag: Option<(DataTransferId, PhysicalPosition<f64>, bool)>,
+    drop_request: Option<(AsyncRequestSerial, PhysicalPosition<f64>)>,
 }
 
 impl Desktop {
@@ -181,19 +177,6 @@ impl Desktop {
                         ),
                     ));
                 }
-                HostEvent::ClipboardRequested => {
-                    self.clipboard_request = event_loop.clipboard().ok().flatten().and_then(|id| {
-                        event_loop
-                            .fetch_data_transfer(id, &TypeHint::Plaintext)
-                            .ok()
-                    });
-                }
-                HostEvent::ClipboardText(text) => {
-                    let data = DataTransferSendBuilder::new(text)
-                        .with_type(TypeHint::Plaintext, |text, _| Some(text.clone()))
-                        .build();
-                    let _ = event_loop.set_clipboard(data);
-                }
                 HostEvent::LoadFailed { .. } => {
                     tracing::error!("Pageframe could not load a page.");
                 }
@@ -211,114 +194,64 @@ impl Desktop {
         );
     }
 
-    fn input(&mut self, event: WindowEvent) {
+    fn input(&mut self, event: &WindowEvent) {
         let Some(view) = self.view.as_mut() else {
             return;
         };
-        let input = match event {
-            WindowEvent::RedrawRequested => {
-                view.redraw();
-                return;
-            }
-            WindowEvent::SurfaceResized(size) => HostInputEvent::Resized {
-                width: size.width,
-                height: size.height,
-            },
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                HostInputEvent::ScaleFactorChanged(scale_factor)
-            }
+        match event {
+            WindowEvent::RedrawRequested => view.redraw(),
             WindowEvent::Occluded(hidden) => {
-                if view.set_hidden(hidden) {
+                if view.set_hidden(*hidden) {
                     view.window().request_redraw();
                 }
-                return;
             }
-            WindowEvent::PointerMoved {
-                position,
-                primary: true,
-                ..
-            } => HostInputEvent::PointerMoved {
-                x: position.x,
-                y: position.y,
-            },
-            WindowEvent::PointerLeft { primary: true, .. } => HostInputEvent::PointerLeft,
-            WindowEvent::PointerButton {
-                button,
-                position,
-                state,
-                primary: true,
-                ..
-            } => {
-                let button = match button.mouse_button() {
-                    Some(MouseButton::Left) => MouseEventButton::Main,
-                    Some(MouseButton::Right) => MouseEventButton::Secondary,
-                    Some(MouseButton::Middle) => MouseEventButton::Auxiliary,
-                    Some(MouseButton::Back) => MouseEventButton::Fourth,
-                    Some(MouseButton::Forward) => MouseEventButton::Fifth,
-                    _ => return,
-                };
-                if state.is_pressed() {
-                    HostInputEvent::PointerDown {
-                        x: position.x,
-                        y: position.y,
-                        button,
-                    }
-                } else {
-                    HostInputEvent::PointerUp {
-                        x: position.x,
-                        y: position.y,
-                        button,
-                    }
+            _ => {
+                if let Some(input) = self.input.translate(event)
+                    && view.handle_input(input)
+                {
+                    view.window().request_redraw();
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => HostInputEvent::Wheel(match delta {
-                MouseScrollDelta::LineDelta(columns, lines) => {
-                    WheelDelta::Lines(f64::from(columns), f64::from(lines))
-                }
-                MouseScrollDelta::PixelDelta(at) => WheelDelta::Pixels(at.x, at.y),
-                _ => return,
-            }),
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.mods = map_mods(modifiers.state());
-                HostInputEvent::ModifiersChanged(self.mods)
-            }
-            WindowEvent::KeyboardInput { event, .. } => key_input(event, self.mods),
-            WindowEvent::Ime(ime) => HostInputEvent::Ime(match ime {
-                Ime::Commit(text) => ImeEvent::Commit(text),
-                Ime::Preedit(text, cursor) => ImeEvent::Preedit(text, cursor),
-                Ime::Enabled => ImeEvent::Enabled,
-                Ime::Disabled => ImeEvent::Disabled,
-                Ime::DeleteSurrounding {
-                    before_bytes,
-                    after_bytes,
-                } => ImeEvent::DeleteSurrounding {
-                    before_bytes,
-                    after_bytes,
-                },
-            }),
-            WindowEvent::Focused(focused) => HostInputEvent::Focused(focused),
-            _ => return,
+        }
+    }
+
+    fn file_hover(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        id: DataTransferId,
+        at: PhysicalPosition<f64>,
+    ) {
+        let Some(view) = self.view.as_mut() else {
+            return;
         };
-        if view.handle_input(input) {
+        if view.handle_input(HostInputEvent::FilesHovered { x: at.x, y: at.y }) {
+            view.window().request_redraw();
+        }
+        let accepted = view.drop_accepted();
+        if self.drag.is_none_or(|(_, _, was)| was != accepted) {
+            let actions: &[DndAction] = if accepted { &[DndAction::Copy] } else { &[] };
+            let _ = event_loop.set_valid_dnd_actions(id, actions);
+        }
+        self.drag = Some((id, at, accepted));
+    }
+
+    fn file_leave(&mut self) {
+        self.drag = None;
+        if let Some(view) = &mut self.view
+            && view.handle_input(HostInputEvent::FilesHoverLeft)
+        {
             view.window().request_redraw();
         }
     }
 
-    fn file_drag(&mut self, active: bool) {
-        if let Some(view) = &mut self.view {
-            view.session_mut().eval(&format!(
-                "window.dispatchEvent(new CustomEvent('vrcim:file-drag', {{ detail: {active} }}))"
-            ));
-            view.window().request_redraw();
-        }
-    }
-
-    fn file_drop(&mut self, paths: &[PathBuf]) {
-        if let Some(view) = &mut self.view {
-            let paths = serde_json::to_string(&paths).expect("paths from file URIs");
-            view.session_mut().eval(&format!(
-                "window.dispatchEvent(new CustomEvent('vrcim:file-drop', {{ detail: {paths} }}))"
-            ));
+    fn file_drop(&mut self, at: PhysicalPosition<f64>, paths: Vec<PathBuf>) {
+        if let Some(view) = &mut self.view
+            && view.handle_input(HostInputEvent::FilesDropped {
+                x: at.x,
+                y: at.y,
+                paths,
+            })
+        {
             view.window().request_redraw();
         }
     }
@@ -346,30 +279,41 @@ impl ApplicationHandler for Desktop {
                 self.view.take();
                 event_loop.exit();
             }
-            WindowEvent::DragEntered { id, .. } => {
+            WindowEvent::DragEntered { id, position } => {
                 let files = event_loop
                     .data_transfer(id)
                     .is_ok_and(|data| data.has_type(&TypeHint::UriList));
-                if files
-                    && event_loop
-                        .set_valid_dnd_actions(id, &[DndAction::Copy])
-                        .is_ok()
-                {
-                    self.file_drag(true);
+                self.drag = None;
+                if files && let Some(at) = position {
+                    self.file_hover(event_loop, id, at);
                 }
             }
-            WindowEvent::DragLeft { .. } => {
-                self.file_drag(false);
+            WindowEvent::DragPosition { id, position, .. } => {
+                if self.drag.is_none_or(|(active, _, _)| active == id) {
+                    self.file_hover(event_loop, id, position);
+                }
             }
+            WindowEvent::DragLeft { .. } => self.file_leave(),
             WindowEvent::DragDropped { id, .. } => {
-                self.file_drag(false);
-                self.drop_request = event_loop.fetch_data_transfer(id, &TypeHint::UriList).ok();
-                if self.drop_request.is_none() {
-                    self.file_drop(&[]);
+                let accepted = self.drag.filter(|&(active, _, ok)| active == id && ok);
+                self.drag = None;
+                match accepted {
+                    Some((_, at, _)) => {
+                        self.drop_request = event_loop
+                            .fetch_data_transfer(id, &TypeHint::UriList)
+                            .ok()
+                            .map(|serial| (serial, at));
+                        if self.drop_request.is_none() {
+                            self.file_leave();
+                        }
+                    }
+                    None => self.file_leave(),
                 }
             }
             WindowEvent::DataTransferReceived { serial, value, .. }
-                if self.drop_request == Some(serial) =>
+                if self
+                    .drop_request
+                    .is_some_and(|(pending, _)| pending == serial) =>
             {
                 let received = value.try_as_uris();
                 if received
@@ -378,33 +322,18 @@ impl ApplicationHandler for Desktop {
                 {
                     return;
                 }
-                self.drop_request = None;
+                let Some((_, at)) = self.drop_request.take() else {
+                    return;
+                };
                 let paths: Vec<PathBuf> = received
                     .unwrap_or_default()
                     .into_iter()
                     .filter_map(|uri| Url::parse(&uri).ok()?.to_file_path().ok())
                     .take(257)
                     .collect();
-                self.file_drop(&paths);
+                self.file_drop(at, paths);
             }
-            WindowEvent::DataTransferReceived { serial, value, .. }
-                if self.clipboard_request == Some(serial) =>
-            {
-                let received = value.try_as_string();
-                if received
-                    .as_ref()
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
-                {
-                    return;
-                }
-                self.clipboard_request = None;
-                if let (Ok(text), Some(view)) = (received, self.view.as_mut())
-                    && view.handle_input(HostInputEvent::Paste(text))
-                {
-                    view.window().request_redraw();
-                }
-            }
-            other => self.input(other),
+            other => self.input(&other),
         }
     }
 
@@ -443,46 +372,5 @@ fn dark_window(window: &dyn Window) {
             // SAFETY: hwnd is this live window and the class keeps the brush for its lifetime.
             unsafe { SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush_handle) };
         }
-    }
-}
-
-fn map_mods(state: ModifiersState) -> Modifiers {
-    let mut modifiers = Modifiers::empty();
-    modifiers.set(Modifiers::SHIFT, state.shift_key());
-    modifiers.set(Modifiers::CONTROL, state.control_key());
-    modifiers.set(Modifiers::ALT, state.alt_key());
-    modifiers.set(Modifiers::META, state.meta_key());
-    modifiers
-}
-
-fn key_input(event: winit::event::KeyEvent, modifiers: Modifiers) -> HostInputEvent {
-    let key = match event.logical_key {
-        WindowKey::Named(key) => Key::Named(key),
-        WindowKey::Character(text) => Key::Character(text.to_string()),
-        WindowKey::Unidentified(_) => Key::Named(NamedKey::Unidentified),
-        WindowKey::Dead(_) => Key::Named(NamedKey::Dead),
-    };
-    let code = match event.physical_key {
-        PhysicalKey::Code(code) => code,
-        PhysicalKey::Unidentified(_) => Code::Unidentified,
-    };
-    let key = KeyEvent {
-        key,
-        code,
-        modifiers,
-        location: event.location,
-        is_auto_repeating: event.repeat,
-        is_composing: false,
-        state: if event.state == ElementState::Pressed {
-            KeyState::Pressed
-        } else {
-            KeyState::Released
-        },
-        text: event.text,
-    };
-    if event.state == ElementState::Pressed {
-        HostInputEvent::KeyDown(key)
-    } else {
-        HostInputEvent::KeyUp(key)
     }
 }

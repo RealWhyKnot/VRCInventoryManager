@@ -95,79 +95,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "anyrender"
-version = "0.14.0"
-source = "git+https://github.com/DioxusLabs/anyrender?rev=812644a68722626e6755ca8319ffebf53c9cdc4e#812644a68722626e6755ca8319ffebf53c9cdc4e"
-dependencies = [
- "kurbo",
- "peniko",
- "raw-window-handle",
- "smallvec",
-]
-
-[[package]]
-name = "anyrender_directwrite"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
-dependencies = [
- "anyrender",
- "kurbo",
- "num-traits",
- "peniko",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "anyrender_svg"
-version = "0.15.0"
-source = "git+https://github.com/DioxusLabs/anyrender?rev=812644a68722626e6755ca8319ffebf53c9cdc4e#812644a68722626e6755ca8319ffebf53c9cdc4e"
-dependencies = [
- "anyrender",
- "image",
- "kurbo",
- "peniko",
- "usvg",
-]
-
-[[package]]
-name = "anyrender_vello"
-version = "0.15.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
-dependencies = [
- "anyrender",
- "anyrender_directwrite",
- "debug_timer",
- "futures-channel",
- "kurbo",
- "peniko",
- "pollster",
- "rustc-hash 2.1.3",
- "tracing",
- "vello",
- "wasm-bindgen-futures",
- "web-time",
- "wgpu",
- "wgpu_context",
-]
-
-[[package]]
-name = "anyrender_vello_cpu"
-version = "0.18.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
-dependencies = [
- "anyrender",
- "anyrender_directwrite",
- "bytemuck",
- "color",
- "debug_timer",
- "glifo",
- "kurbo",
- "peniko",
- "vello_common",
- "vello_cpu",
-]
-
-[[package]]
 name = "app_units"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -397,7 +324,6 @@ dependencies = [
  "futures-concurrency",
  "futures-lite",
  "hashbrown 0.17.2",
- "icu_calendar",
  "icu_normalizer",
  "indexmap",
  "intrusive-collections",
@@ -419,11 +345,9 @@ dependencies = [
  "static_assertions",
  "tag_ptr",
  "tap",
- "temporal_rs",
  "thin-vec",
  "thiserror 2.0.21",
  "time",
- "timezone_provider",
  "xsum",
 ]
 
@@ -597,16 +521,6 @@ name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
-
-[[package]]
-name = "calendrical_calculations"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5abbd6eeda6885048d357edc66748eea6e0268e3dd11f326fff5bd248d779c26"
-dependencies = [
- "core_maths",
- "displaydoc",
-]
 
 [[package]]
 name = "calloop"
@@ -862,7 +776,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -927,8 +841,8 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "debug_timer"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 
 [[package]]
 name = "deranged"
@@ -1289,7 +1203,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation",
  "parlance",
- "read-fonts",
+ "read-fonts 0.41.0",
  "roxmltree 0.21.2",
  "smallvec",
  "windows 0.62.2",
@@ -1505,7 +1419,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "log",
  "peniko",
- "skrifa",
+ "skrifa 0.44.0",
  "smallvec",
  "vello_common",
 ]
@@ -1575,7 +1489,7 @@ checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
 dependencies = [
  "bitflags",
  "bytemuck",
- "read-fonts",
+ "read-fonts 0.41.0",
  "smallvec",
 ]
 
@@ -1636,9 +1550,9 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "html-escape"
-version = "0.2.15"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9356095b4b41197bba32173600e1582792cda618f65d12f68e2e77d273413c5"
+checksum = "d45ed4d99334da2a2f221504e8ffc8ad09baf2a452b154465a976bfde697b004"
 
 [[package]]
 name = "html5ever"
@@ -1763,28 +1677,6 @@ dependencies = [
  "tower-service",
  "tracing",
 ]
-
-[[package]]
-name = "icu_calendar"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "58655df2f728e46e4eee80bddebefacf52ec3e77cdb925014b47c5a5905eb55c"
-dependencies = [
- "calendrical_calculations",
- "displaydoc",
- "icu_calendar_data",
- "icu_locale_core",
- "icu_locale_fallback",
- "icu_provider",
- "tinystr",
- "zerovec",
-]
-
-[[package]]
-name = "icu_calendar_data"
-version = "2.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc00caaa3fb3201ff7a18aa458e8c3ab042b9da154cfdf948bdde3936c31c36e"
 
 [[package]]
 name = "icu_casemap"
@@ -2049,12 +1941,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "ixdtf"
-version = "0.6.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4754a1731458af0443709c9667302793d3f63cc90ec4ba4c8259f2b9515478e5"
-
-[[package]]
 name = "jiff"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2062,6 +1948,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -2810,11 +2697,9 @@ dependencies = [
 
 [[package]]
 name = "pageframe"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
- "anyrender",
- "anyrender_vello",
  "bytemuck",
  "cursor-icon",
  "data-url",
@@ -2825,6 +2710,7 @@ dependencies = [
  "pageframe-dom",
  "pageframe-html",
  "pageframe-paint",
+ "pageframe-render",
  "pageframe-script",
  "pageframe-shell",
  "pageframe-traits",
@@ -2833,21 +2719,21 @@ dependencies = [
  "raw-window-handle",
  "selectors",
  "serde_json",
- "skrifa",
+ "skrifa 0.48.0",
  "stylo",
  "stylo_dom",
  "thiserror 2.0.21",
  "tracing",
  "url",
+ "windows 0.101.0",
  "winit",
 ]
 
 [[package]]
 name = "pageframe-dom"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
- "anyrender",
  "app_units",
  "atomic_refcell",
  "bitflags",
@@ -2862,18 +2748,20 @@ dependencies = [
  "icu_properties",
  "icu_segmenter",
  "image",
+ "jiff",
  "keyboard-types",
  "kurbo",
  "linebender_resource_handle",
  "markup5ever",
  "num-traits",
  "objc2",
+ "pageframe-render",
  "pageframe-traits",
  "parley",
  "percent-encoding",
  "rayon",
  "selectors",
- "skrifa",
+ "skrifa 0.48.0",
  "slotmap",
  "smallvec",
  "stylo",
@@ -2893,8 +2781,8 @@ dependencies = [
 
 [[package]]
 name = "pageframe-html"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "html5ever",
  "pageframe-dom",
@@ -2904,23 +2792,20 @@ dependencies = [
 
 [[package]]
 name = "pageframe-paint"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
- "anyrender",
- "anyrender_directwrite",
- "anyrender_svg",
- "anyrender_vello_cpu",
  "bytemuck",
  "color",
  "euclid",
  "kurbo",
  "num-traits",
  "pageframe-dom",
+ "pageframe-render",
  "pageframe-traits",
  "parley",
  "peniko",
- "skrifa",
+ "skrifa 0.48.0",
  "smallvec",
  "stylo",
  "taffy",
@@ -2928,9 +2813,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "pageframe-render"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
+dependencies = [
+ "bytemuck",
+ "color",
+ "debug_timer",
+ "futures-channel",
+ "futures-intrusive",
+ "glifo",
+ "image",
+ "kurbo",
+ "num-traits",
+ "objc2-core-graphics",
+ "objc2-quartz-core",
+ "peniko",
+ "pollster",
+ "raw-window-handle",
+ "rustc-hash 2.1.3",
+ "smallvec",
+ "tracing",
+ "usvg",
+ "vello",
+ "vello_common",
+ "vello_cpu",
+ "wasm-bindgen-futures",
+ "web-time",
+ "wgpu",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "pageframe-script"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "boa_engine",
  "boa_gc",
@@ -2944,28 +2861,29 @@ dependencies = [
  "pageframe-dom",
  "pageframe-html",
  "pageframe-traits",
+ "smallvec",
  "stylo",
  "tracing",
  "url",
  "web-time",
- "windows 0.62.2",
- "windows-core 0.62.2",
+ "windows 0.101.0",
+ "windows-core 0.101.0",
 ]
 
 [[package]]
 name = "pageframe-shell"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "android-activity",
- "anyrender",
- "anyrender_vello",
  "atomic_refcell",
  "futures-util",
  "keyboard-types",
  "pageframe-dom",
  "pageframe-paint",
+ "pageframe-render",
  "pageframe-traits",
+ "url",
  "wasm-bindgen",
  "web-sys",
  "web-time",
@@ -2974,8 +2892,8 @@ dependencies = [
 
 [[package]]
 name = "pageframe-traits"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "atomic_refcell",
  "bitflags",
@@ -2983,6 +2901,8 @@ dependencies = [
  "cursor-icon",
  "http",
  "keyboard-types",
+ "kurbo",
+ "pageframe-render",
  "serde",
  "smol_str",
  "url",
@@ -3029,7 +2949,7 @@ dependencies = [
 [[package]]
 name = "parley"
 version = "0.12.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "fontique",
  "hashbrown 0.17.2",
@@ -3058,7 +2978,7 @@ checksum = "9c4482d912d7671a7cd2089794f90ef3bb5f5f8c738230fb0fcd50fa020f0ed3"
 [[package]]
 name = "parley_engine"
 version = "0.12.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "fontique",
  "harfrust",
@@ -3071,7 +2991,7 @@ dependencies = [
  "parlance",
  "parley_data",
  "parley_emoji",
- "skrifa",
+ "skrifa 0.44.0",
 ]
 
 [[package]]
@@ -3496,6 +3416,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "read-fonts"
+version = "0.45.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4edc8db0d972de88e53a085b1f01fb3fbdae7bb0cb7a0ce2b2f8285a412fe3ef"
+dependencies = [
+ "bytemuck",
+ "foldhash",
+ "font-types",
+ "once_cell",
+ "yoke",
+]
+
+[[package]]
 name = "redox_event"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3880,7 +3813,7 @@ dependencies = [
 [[package]]
 name = "selectors"
 version = "0.42.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bitflags",
  "cssparser",
@@ -3980,7 +3913,7 @@ dependencies = [
 [[package]]
 name = "servo_arc"
 version = "0.6.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "serde",
  "stable_deref_trait",
@@ -4066,7 +3999,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
- "read-fonts",
+ "read-fonts 0.41.0",
+]
+
+[[package]]
+name = "skrifa"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5213b4825bac3587046330052d61bfac7bd3bd0d203c758d7c2ef726fcea034"
+dependencies = [
+ "bytemuck",
+ "read-fonts 0.45.1",
 ]
 
 [[package]]
@@ -4239,7 +4182,7 @@ dependencies = [
 [[package]]
 name = "stylo"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "app_units",
  "arrayvec",
@@ -4297,7 +4240,7 @@ dependencies = [
 [[package]]
 name = "stylo_atoms"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "string_cache",
  "string_cache_codegen",
@@ -4306,7 +4249,7 @@ dependencies = [
 [[package]]
 name = "stylo_derive"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -4318,7 +4261,7 @@ dependencies = [
 [[package]]
 name = "stylo_dom"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bitflags",
  "stylo_malloc_size_of",
@@ -4327,7 +4270,7 @@ dependencies = [
 [[package]]
 name = "stylo_malloc_size_of"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "app_units",
  "cssparser",
@@ -4346,15 +4289,15 @@ dependencies = [
 [[package]]
 name = "stylo_static_prefs"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "stylo_taffy"
-version = "0.1.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+version = "0.3.0"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bitflags",
  "stylo",
@@ -4365,7 +4308,7 @@ dependencies = [
 [[package]]
 name = "stylo_traits"
 version = "0.23.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "app_units",
  "bitflags",
@@ -4494,23 +4437,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "temporal_rs"
-version = "0.2.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a978fef907a27736827d336c0bfaab14fb8a7509dd6dc2b43c44e51d59aca5b"
-dependencies = [
- "calendrical_calculations",
- "core_maths",
- "icu_calendar",
- "icu_locale_core",
- "ixdtf",
- "num-traits",
- "timezone_provider",
- "tinystr",
- "writeable",
-]
-
-[[package]]
 name = "tendril"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4633,18 +4559,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "timezone_provider"
-version = "0.2.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89ec4f4eebb4817fde02a411aedc7ac5f66c89c68c49e5d4b17a8139f077af52"
-dependencies = [
- "tinystr",
- "zerofrom",
- "zerotrie",
- "zerovec",
-]
-
-[[package]]
 name = "tiny-skia"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4689,7 +4603,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 [[package]]
 name = "to_shmem"
 version = "0.7.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "cssparser",
  "hashbrown 0.17.2",
@@ -4703,7 +4617,7 @@ dependencies = [
 [[package]]
 name = "to_shmem_derive"
 version = "0.3.0"
-source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.1.0#903c6ee8e94fe35a41b45eb51f8f1c5d7f7cbd54"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -5026,7 +4940,7 @@ dependencies = [
  "roxmltree 0.21.2",
  "simplecss",
  "siphasher",
- "skrifa",
+ "skrifa 0.44.0",
  "strict-num",
  "svgtypes",
  "tiny-skia-path",
@@ -5080,15 +4994,14 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vello"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "913abde56cab6131b62c0cc69b1a93b671d3c34b3097beb3714fd1dc93be8115"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bytemuck",
  "futures-intrusive",
  "log",
  "peniko",
  "png",
- "skrifa",
+ "skrifa 0.44.0",
  "static_assertions",
  "thiserror 2.0.21",
  "vello_encoding",
@@ -5125,21 +5038,19 @@ dependencies = [
 [[package]]
 name = "vello_encoding"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1fb9548d2b46b0f79137b5b1d208ecbd76d432f74e7a2ba838615d117f11532"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bytemuck",
  "guillotiere",
  "peniko",
- "skrifa",
+ "skrifa 0.44.0",
  "smallvec",
 ]
 
 [[package]]
 name = "vello_shaders"
 version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e653222cee49f2571729c3e4b0fa99bc4f826c6bb9487dbb88b825d552b3a27"
+source = "git+https://github.com/RealWhyKnot/Pageframe.git?tag=v0.3.0#9052f79046c9b11c46811baa16b237bf48acf1f0"
 dependencies = [
  "bytemuck",
  "log",
@@ -5649,17 +5560,6 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
-]
-
-[[package]]
-name = "wgpu_context"
-version = "0.10.0"
-source = "git+https://github.com/DioxusLabs/anyrender?rev=812644a68722626e6755ca8319ffebf53c9cdc4e#812644a68722626e6755ca8319ffebf53c9cdc4e"
-dependencies = [
- "futures-intrusive",
- "objc2-core-graphics",
- "objc2-quartz-core",
- "wgpu",
 ]
 
 [[package]]
