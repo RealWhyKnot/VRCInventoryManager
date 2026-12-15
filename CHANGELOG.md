@@ -4,6 +4,10 @@
 
 ### Changed
 
+- Adopt Pageframe 0.3 host input (37046a8)
+
+### Changed
+
 - **deps:** Bump cross-spawn and minimatch (7f74418)
 
 ### Fixed
