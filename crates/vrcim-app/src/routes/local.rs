@@ -1,4 +1,5 @@
 use std::{
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -6,15 +7,16 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Path as Id, Query, State},
-    http::{HeaderMap, header},
+    http::StatusCode,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vrcim_core::{
-    image_pipeline::{self, ImageBytes, THUMB_SIDE},
+    image_pipeline::{self, ImageBytes},
     local_assets::{self, LocalAsset},
+    vrchat_api::{UploadKind, UploadPayload},
 };
 
 use crate::state::{
@@ -29,9 +31,13 @@ pub(super) fn router() -> Router<App> {
         .route("/api/local/assets", get(local_assets_route))
         .route("/api/local/thumb/{id}", get(local_thumb))
         .route("/api/local/preview/{id}", get(local_preview))
-        .route("/api/local/spritesheet/{id}", get(local_sprite))
+        .route(
+            "/api/local/spritesheet/{id}",
+            get(super::sprites::local_sprite),
+        )
         .route("/api/local/select-root", post(select_root))
         .route("/api/local/browse", post(browse))
+        .route("/api/local/open-image", post(open_image))
         .route("/api/local/refresh", post(refresh_local))
         .route("/api/local/import-paths", post(import_paths))
 }
@@ -44,6 +50,47 @@ struct AssetFilter {
     #[serde(default)]
     query: String,
     include_subfolders: Option<bool>,
+    animation: Option<AnimationFilter>,
+    limit: Option<usize>,
+    after: Option<String>,
+    before: Option<String>,
+    anchor: Option<String>,
+    selected_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AnimationFilter {
+    Animated,
+    Still,
+}
+
+impl AssetFilter {
+    fn range(&self, matches: &[&LocalAsset]) -> ApiResult<std::ops::Range<usize>> {
+        let total = matches.len();
+        let limit = self.limit.unwrap_or(total);
+        if self.limit.is_some() && !(1..=288).contains(&limit) {
+            return Err(ApiError::bad("Choose between 1 and 288 images."));
+        }
+        let position = |id: &str| matches.iter().position(|asset| asset.id == id);
+        let missing = || ApiError::conflict("The folder changed. Refresh it to keep browsing.");
+        let start = match (
+            self.after.as_deref(),
+            self.before.as_deref(),
+            self.anchor.as_deref(),
+        ) {
+            (None, None, None) => 0,
+            (Some(id), None, None) => position(id).ok_or_else(missing)? + 1,
+            (None, Some(id), None) => {
+                let end = position(id).ok_or_else(missing)?;
+                return Ok(end.saturating_sub(limit)..end);
+            }
+            (None, None, Some("last")) => total.saturating_sub(limit),
+            (None, None, Some(id)) => position(id).unwrap_or(0).min(total.saturating_sub(limit)),
+            _ => return Err(ApiError::bad("Choose one position in the folder.")),
+        };
+        Ok(start..start.saturating_add(limit).min(total))
+    }
 }
 
 #[derive(Serialize)]
@@ -51,6 +98,7 @@ struct AssetFilter {
 struct LocalAssetView<'asset> {
     id: &'asset str,
     name: &'asset str,
+    instance: Option<&'asset local_assets::InstanceImage>,
     path: &'asset Path,
     relative_dir: &'asset str,
     bucket: &'asset str,
@@ -74,10 +122,15 @@ struct LocalAssetView<'asset> {
 }
 
 impl<'asset> LocalAssetView<'asset> {
-    fn from_asset(asset: &'asset LocalAsset, remote_matches: Vec<RemoteMatchView>) -> Self {
+    fn from_asset(
+        asset: &'asset LocalAsset,
+        folder: u64,
+        remote_matches: Vec<RemoteMatchView>,
+    ) -> Self {
         Self {
             id: &asset.id,
             name: &asset.name,
+            instance: asset.instance.as_ref(),
             path: &asset.path,
             relative_dir: &asset.relative_dir,
             bucket: &asset.bucket,
@@ -94,14 +147,20 @@ impl<'asset> LocalAssetView<'asset> {
             fps: asset.metadata.fps,
             animation_style: asset.metadata.animation_style,
             loop_style: asset.metadata.loop_style,
-            thumb_url: format!("/api/local/thumb/{}", asset.id),
+            thumb_url: format!("/api/local/thumb/{}?folder={folder}", asset.id),
             preview_url: format!("/api/local/preview/{}", asset.id),
             sprite_sheet_url: asset
-                .is_sprite_sheet()
+                .is_animated()
                 .then(|| format!("/api/local/spritesheet/{}", asset.id)),
             remote_matches,
         }
     }
+}
+
+fn folder_key(root: &Path) -> u64 {
+    let mut key = DefaultHasher::new();
+    root.hash(&mut key);
+    key.finish()
 }
 
 async fn local_assets_route(
@@ -127,33 +186,86 @@ async fn local_assets_route(
         .ok()
         .and_then(Path::to_str)
         .unwrap_or(&query.folder);
-    let matched_assets: Vec<&LocalAsset> = assets
+    let search = local_assets::Search::new(relative_folder, &query.query, include);
+    let matches: Vec<_> = assets
         .iter()
-        .filter(|asset| asset.matches(relative_folder, &query.query, include))
+        .filter(|asset| match query.animation {
+            Some(AnimationFilter::Animated) => asset.is_animated(),
+            Some(AnimationFilter::Still) => !asset.is_animated(),
+            None => true,
+        })
+        .filter(|asset| search.matches(asset))
         .collect();
-    let remote_matches = app.match_remote_items(&matched_assets, &items);
-    let filtered: Vec<_> = matched_assets
-        .into_iter()
+    let range = query.range(&matches)?;
+    let matched_assets = &matches[range.clone()];
+    let next = matched_assets
+        .last()
+        .filter(|_| range.end < matches.len())
+        .map(|asset| &asset.id);
+    let previous = matched_assets
+        .first()
+        .filter(|_| range.start > 0)
+        .map(|asset| &asset.id);
+    let offscreen = query
+        .selected_id
+        .as_ref()
+        .and_then(|id| matches.iter().position(|asset| asset.id == *id))
+        .filter(|index| !range.contains(index))
+        .map(|index| matches[index]);
+    let visible: Vec<_> = matched_assets.iter().copied().chain(offscreen).collect();
+    let remote_matches = app.match_remote_items(&visible, &items);
+    let folder = folder_key(&root);
+    let filtered: Vec<_> = visible
+        .iter()
         .zip(remote_matches)
-        .map(|(asset, matches)| LocalAssetView::from_asset(asset, matches))
+        .map(|(asset, matches)| LocalAssetView::from_asset(asset, folder, matches))
         .collect();
     let tree = local_assets::folder_tree(&root, &assets);
-    Ok(Json(
-        json!({ "root": root, "totalCount": assets.len(), "folders": [tree], "assets": filtered }),
-    ))
+    Ok(Json(json!({
+        "root": root,
+        "totalCount": assets.len(),
+        "folders": [tree],
+        "assets": &filtered[..range.len()],
+        "offscreen": filtered.get(range.len()),
+        "matchedCount": matches.len(),
+        "start": range.start,
+        "nextCursor": next,
+        "previousCursor": previous
+    })))
 }
 
 pub(super) fn asset(app: &App, id: &str) -> ApiResult<LocalAsset> {
-    app.read()
-        .assets
+    find_asset(&app.read().assets, id)
+}
+
+fn find_asset(assets: &[LocalAsset], id: &str) -> ApiResult<LocalAsset> {
+    assets
         .iter()
         .find(|asset| asset.id == id)
         .cloned()
         .ok_or_else(|| ApiError::not_found("This image is no longer in the selected folder."))
 }
 
-async fn local_thumb(State(app): State<App>, Id(id): Id<String>) -> ApiResult<Response> {
-    let asset = asset(&app, &id)?;
+#[derive(Deserialize)]
+struct ThumbnailQuery {
+    folder: Option<u64>,
+}
+
+async fn local_thumb(
+    State(app): State<App>,
+    Id(id): Id<String>,
+    Query(query): Query<ThumbnailQuery>,
+) -> ApiResult<Response> {
+    let asset = {
+        let data = app.read();
+        if query
+            .folder
+            .is_some_and(|key| key != folder_key(&data.root))
+        {
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
+        find_asset(&data.assets, &id)?
+    };
     let key = local_hash_key(&asset);
     if let Some(image) = app.local_thumbs.get(&key) {
         return Ok(image_response(&image));
@@ -173,67 +285,26 @@ async fn local_thumb(State(app): State<App>, Id(id): Id<String>) -> ApiResult<Re
     Ok(image_response(&image))
 }
 
-async fn local_preview(State(app): State<App>, Id(id): Id<String>) -> ApiResult<Response> {
+#[derive(Deserialize)]
+struct PreviewQuery {
+    sticker: Option<bool>,
+}
+
+async fn local_preview(
+    State(app): State<App>,
+    Id(id): Id<String>,
+    Query(query): Query<PreviewQuery>,
+) -> ApiResult<Response> {
     let asset = asset(&app, &id)?;
     let image = image_work(&app, move || {
+        if query.sticker == Some(true) {
+            let payload = UploadPayload::prepare(&asset, UploadKind::Sticker, None, None, None)?;
+            return Ok(ImageBytes::png(payload.png));
+        }
         image_pipeline::web_image(read_asset(&asset.path)?)
     })
     .await?;
     Ok(image_response(&image))
-}
-
-#[derive(Deserialize)]
-struct SpriteQuery {
-    frame: Option<u32>,
-    image: Option<String>,
-    raw: Option<String>,
-}
-
-async fn local_sprite(
-    State(app): State<App>,
-    Id(id): Id<String>,
-    Query(query): Query<SpriteQuery>,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
-    let asset = asset(&app, &id)?;
-    let frames = local_sprite_frames(&asset)
-        .ok_or_else(|| ApiError::not_found("This file has no sprite sheet."))?;
-    if let Some(index) = query.frame {
-        if index >= frames {
-            return Err(ApiError::not_found(
-                "This frame is outside the sprite sheet.",
-            ));
-        }
-        let image = image_work(&app, move || {
-            let sheet = image::load_from_memory(&read_asset(&asset.path)?)?;
-            Ok(ImageBytes::png(image_pipeline::frame_png(
-                &sheet, frames, index, THUMB_SIDE,
-            )?))
-        })
-        .await?;
-        return Ok(image_response(&image));
-    }
-    let wants_image = headers
-        .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("image/"));
-    if query.image.is_some() || query.raw.is_some() || wants_image {
-        let image = image_work(&app, move || {
-            image_pipeline::web_image(read_asset(&asset.path)?)
-        })
-        .await?;
-        return Ok(image_response(&image));
-    }
-    let (width, height) = asset
-        .dimensions
-        .ok_or_else(|| ApiError::bad("Couldn't read the sprite sheet dimensions."))?;
-    let grid = image_pipeline::grid(frames)?;
-    Ok(Json(
-        json!({ "frames": frames, "fps": asset.metadata.fps.unwrap_or(1).min(64),
-        "cols": grid, "rows": grid, "width": width, "height": height,
-        "imageUrl": format!("/api/local/spritesheet/{id}?image=1") }),
-    )
-    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -258,9 +329,11 @@ async fn change_root(app: &App, request: SelectRoot) -> ApiResult<()> {
 }
 
 async fn scan_root(app: &App, request: SelectRoot) -> ApiResult<()> {
+    let client = app.read().client;
+    let known = app.folders_for(client).await?;
     let (root, exclude, imported) = {
         let data = app.read();
-        let root = if let Some(path) = request.kind.path(&data.known) {
+        let root = if let Some(path) = request.kind.path(&known) {
             path.to_owned()
         } else if let Some(path) = request.path {
             if !path.is_absolute() || !path.is_dir() {
@@ -277,7 +350,7 @@ async fn scan_root(app: &App, request: SelectRoot) -> ApiResult<()> {
         } else {
             Vec::new()
         };
-        let exclude = same_path(&root, &data.known.photos);
+        let exclude = same_path(&root, &known.photos);
         drop(data);
         (root, exclude, imported)
     };
@@ -286,12 +359,14 @@ async fn scan_root(app: &App, request: SelectRoot) -> ApiResult<()> {
     let include_subfolders = request.include_subfolders;
     app.update_settings(|settings| {
         settings.local_root = local_root;
+        settings.local_source = Some(request.kind);
         if let Some(include_subfolders) = include_subfolders {
             settings.include_subfolders = include_subfolders;
         }
     })?;
     let mut data = app.write();
     data.kind = request.kind;
+    data.known = known;
     data.root = root;
     data.assets = Arc::new(assets);
     data.imported = imported;
@@ -360,6 +435,40 @@ fn pick_folder(_: &Path) -> Option<PathBuf> {
     None
 }
 
+#[cfg(windows)]
+fn pick_image(root: &Path) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title("Open image")
+        .set_directory(root)
+        .add_filter(
+            "Images",
+            &["png", "gif", "jpg", "jpeg", "bmp", "tif", "tiff"],
+        )
+        .pick_file()
+}
+
+#[cfg(not(windows))]
+fn pick_image(_: &Path) -> Option<PathBuf> {
+    None
+}
+
+async fn open_image(State(app): State<App>) -> ApiResult<Json<Value>> {
+    let selection = {
+        let _operation = app.begin_scope(BusyScope::Local, "Choosing an image…")?;
+        let path = if app.fixture.is_some() {
+            app.read().assets.first().map(|asset| asset.path.clone())
+        } else {
+            let root = app.read().root.clone();
+            tokio::task::spawn_blocking(move || pick_image(&root)).await?
+        };
+        match path {
+            Some(path) => app.import_paths(vec![path]).await?,
+            None => None,
+        }
+    };
+    import_response(&app, selection)
+}
+
 #[derive(Deserialize)]
 struct ImportPaths {
     paths: Vec<PathBuf>,
@@ -368,8 +477,19 @@ struct ImportPaths {
 async fn import_paths(
     State(app): State<App>,
     Json(request): Json<ImportPaths>,
-) -> ApiResult<Json<Snapshot>> {
-    app.import_paths(request.paths).await?;
-    Arc::clone(&app).warm_match_hashes();
-    Ok(Json(app.snapshot()))
+) -> ApiResult<Json<Value>> {
+    let selection = {
+        let _operation = app.begin_scope(BusyScope::Local, "Importing images…")?;
+        app.import_paths(request.paths).await?
+    };
+    import_response(&app, selection)
+}
+
+fn import_response(app: &App, selection: Option<(String, String)>) -> ApiResult<Json<Value>> {
+    let (imported_id, folder) = selection.unzip();
+    Arc::clone(app).warm_match_hashes();
+    let mut response = serde_json::to_value(app.snapshot()).map_err(anyhow::Error::from)?;
+    response["importedId"] = json!(imported_id);
+    response["importedFolder"] = json!(folder);
+    Ok(Json(response))
 }

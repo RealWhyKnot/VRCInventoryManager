@@ -28,6 +28,7 @@ use crate::state::{App, BusyScope, Snapshot, same_path};
 
 mod local;
 mod remote;
+mod sprites;
 
 include!(concat!(env!("OUT_DIR"), "/web_assets.rs"));
 

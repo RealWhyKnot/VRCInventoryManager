@@ -10,34 +10,35 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Serialize;
 use tokio::sync::{Mutex, MutexGuard, Semaphore, broadcast, watch};
 use vrcim_core::{
-    image_pipeline::ImageCache,
+    image_pipeline::{ImageCache, SpriteSheet},
     local_assets::{self, LocalAsset},
-    paths::{KnownFolders, UserPaths, read_vrcx_version},
+    paths::{Companion, KnownFolders, UserPaths, read_vrcx_version},
     settings::{Settings, SettingsStore},
     updater::{Release, Updater},
-    vrchat_api::{HttpError, RemoteItem, User, VrchatApi},
-    vrcx_cookies,
+    vrchat_api::{HttpError, RemoteItem, User},
 };
 
 use crate::{
     VERSION,
     fixture::{Fixture, Mode},
+    inventory::{InventoryApi, default_client},
     routes::{ApiError, ApiResult},
 };
 
+mod connection;
+mod images;
 mod matching;
-mod roots;
 mod snapshot;
 
 pub(crate) use matching::{
     RemoteMatchView, local_hash_key, local_sprite_frames, remote_hash_key, remote_sprite_frames,
 };
-pub(crate) use roots::RootKind;
 pub(crate) use snapshot::Snapshot;
+pub(crate) use vrcim_core::paths::{RootKind, same_path};
 
 pub(crate) type App = Arc<AppState>;
 
@@ -55,8 +56,10 @@ pub(crate) struct AppState {
     pub updater: Updater,
     pub fixture: Option<Fixture>,
     pub local_thumbs: ImageCache,
+    pub gif_preview: Mutex<Option<(String, Arc<SpriteSheet>)>>,
     pub remote_thumbs: ImageCache,
-    pub remote_previews: ImageCache,
+    remote_previews: ImageCache,
+    downloads: [Mutex<()>; matching::MAX_WARM_REMOTE],
     pub image_gate: Semaphore,
     pub events: broadcast::Sender<Event>,
     pub shutdown: watch::Sender<bool>,
@@ -86,21 +89,10 @@ pub(crate) struct Data {
     pub user: Option<User>,
     pub auth_error: Option<String>,
     pub version: String,
-    pub api: Option<VrchatApi>,
+    pub client: Companion,
+    pub api: Option<InventoryApi>,
     pub items: Arc<Vec<RemoteItem>>,
     pub update: Option<Release>,
-}
-
-pub(crate) fn same_path(left: &Path, right: &Path) -> bool {
-    left.to_string_lossy()
-        .trim_end_matches(['/', '\\'])
-        .replace('\\', "/")
-        .eq_ignore_ascii_case(
-            &right
-                .to_string_lossy()
-                .trim_end_matches(['/', '\\'])
-                .replace('\\', "/"),
-        )
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -112,8 +104,41 @@ pub(crate) struct Event {
     pub progress: Option<f64>,
 }
 
+fn restored_root(
+    settings: &Settings,
+    known: &KnownFolders,
+    classic: &KnownFolders,
+) -> (RootKind, PathBuf) {
+    let saved = PathBuf::from(&settings.local_root);
+    let kind = if settings.local_root.trim().is_empty() {
+        RootKind::Emoji
+    } else {
+        settings.local_source.unwrap_or_else(|| {
+            let original = KnownFolders::from_photos(known.photos.clone());
+            [known, classic, &original]
+                .into_iter()
+                .map(|folders| RootKind::from_path(&saved, folders))
+                .find(|kind| *kind != RootKind::Custom)
+                .unwrap_or(RootKind::Custom)
+        })
+    };
+    let root = kind.path(known).map_or_else(
+        || std::path::absolute(&saved).unwrap_or(saved),
+        Path::to_path_buf,
+    );
+    (kind, root)
+}
+
 impl AppState {
     pub(crate) fn new(mode: Option<Mode>, executable: PathBuf) -> Result<App> {
+        Self::with_client(mode, executable, None)
+    }
+
+    pub(crate) fn with_client(
+        mode: Option<Mode>,
+        executable: PathBuf,
+        requested: Option<Companion>,
+    ) -> Result<App> {
         let paths = UserPaths::current();
         let fixture = mode.map(Fixture::new).transpose()?;
         let store = fixture
@@ -122,16 +147,22 @@ impl AppState {
         let settings = store
             .as_ref()
             .map_or_else(Settings::default, SettingsStore::load);
-        let resolved = paths.resolve();
-        let known = fixture
-            .as_ref()
-            .map_or(resolved.folders, |fixture| fixture.folders.clone());
-        let root = if settings.local_root.trim().is_empty() {
-            known.emoji.clone()
+        let classic = paths.resolve();
+        let client = requested.or(settings.client).unwrap_or_else(|| {
+            if fixture.is_some() {
+                Companion::Vrcx
+            } else {
+                default_client(&paths, &classic.database)
+            }
+        });
+        let known = if let Some(fixture) = &fixture {
+            fixture.folders.clone()
+        } else if client == Companion::Vrcxtra {
+            paths.resolve_for(client).folders
         } else {
-            std::path::absolute(&settings.local_root)
-                .unwrap_or_else(|_| PathBuf::from(&settings.local_root))
+            classic.folders.clone()
         };
+        let (kind, root) = restored_root(&settings, &known, &classic.folders);
         let assets = if fixture.is_some() {
             local_assets::scan(&root, false)
         } else {
@@ -142,31 +173,35 @@ impl AppState {
             .map(Fixture::inventory)
             .transpose()?
             .unwrap_or_default();
-        let version = if fixture.is_some() {
+        let version = if client == Companion::Vrcxtra {
+            client.label().to_owned()
+        } else if fixture.is_some() {
             "VRCX/2026.11.20".into()
         } else {
-            read_vrcx_version(&resolved.version)
+            read_vrcx_version(&classic.version)
         };
         let user = fixture.as_ref().and_then(Fixture::user);
-        let auth_error = fixture.as_ref().and_then(Fixture::auth_error);
+        let auth_error = fixture
+            .as_ref()
+            .and_then(|fixture| fixture.auth_error(client));
         let update = fixture.as_ref().and_then(Fixture::release);
-        let loading_message = (mode == Some(Mode::Loading)).then(|| "Loading inventory…".into());
+        let loading = mode == Some(Mode::Loading);
+        let cache = |capacity| {
+            ImageCache::new(
+                NonZeroUsize::new(capacity).expect("cache capacity is greater than zero"),
+            )
+        };
         let updater = Updater::new(executable, paths.local(), VERSION)?;
-        let kind = RootKind::from_path(&root, &known);
         let app = Arc::new(Self {
             paths,
             store,
             updater,
             fixture,
-            local_thumbs: ImageCache::new(
-                NonZeroUsize::new(512).expect("cache capacity is greater than zero"),
-            ),
-            remote_thumbs: ImageCache::new(
-                NonZeroUsize::new(128).expect("cache capacity is greater than zero"),
-            ),
-            remote_previews: ImageCache::new(
-                NonZeroUsize::new(16).expect("cache capacity is greater than zero"),
-            ),
+            gif_preview: Mutex::new(None),
+            local_thumbs: cache(512),
+            remote_thumbs: cache(128),
+            remote_previews: cache(16),
+            downloads: std::array::from_fn(|_| Mutex::new(())),
             image_gate: Semaphore::new(8),
             events: broadcast::channel(128).0,
             shutdown: watch::channel(false).0,
@@ -181,12 +216,13 @@ impl AppState {
                 assets: Arc::new(assets),
                 imported: Vec::new(),
                 settings,
-                local_busy: loading_message.clone(),
-                remote_busy: loading_message,
+                local_busy: loading.then(|| "Loading saved images…".into()),
+                remote_busy: loading.then(|| "Loading VRChat inventory…".into()),
                 update_busy: None,
                 user,
                 auth_error,
                 version,
+                client,
                 api: None,
                 items: Arc::new(items),
                 update,
@@ -361,73 +397,6 @@ impl AppState {
         }
     }
 
-    pub(crate) async fn reconnect(&self) {
-        if let Some(fixture) = &self.fixture {
-            let mut data = self.write();
-            data.user = fixture.user();
-            data.auth_error = fixture.auth_error();
-            drop(data);
-            self.notify_remote_updated();
-            return;
-        }
-        let paths = self.paths.clone();
-        let session = tokio::task::spawn_blocking(move || {
-            let paths = paths.resolve();
-            vrcx_cookies::load_session(&paths.database, &paths.version, &std::env::temp_dir())
-        })
-        .await;
-        let connect = async {
-            let session = session??;
-            self.write().version.clone_from(&session.user_agent);
-            let api = VrchatApi::new(session)?;
-            let user = api.user().await?;
-            api.fetch_config().await?;
-            let items = api.inventory().await?;
-            Ok::<_, anyhow::Error>((api, user, items))
-        }
-        .await;
-        let mut data = self.write();
-        match connect {
-            Ok((api, user, items)) => {
-                data.api = Some(api);
-                data.user = Some(user);
-                data.items = Arc::new(items);
-                data.auth_error = None;
-            }
-            Err(error) => {
-                let message = format!("{error:#}");
-                tracing::warn!("{}.", remote_failure(&error));
-                data.auth_error = Some(message);
-                data.api = None;
-                data.user = None;
-                data.items = Arc::default();
-            }
-        }
-        drop(data);
-        self.remote_thumbs.clear();
-        self.remote_previews.clear();
-        self.notify_remote_updated();
-    }
-
-    pub(crate) async fn refresh_remote(&self) -> Result<()> {
-        if self.fixture.is_some() {
-            anyhow::ensure!(self.read().user.is_some(), "Reconnect to VRChat first.");
-            self.notify_remote_updated();
-            return Ok(());
-        }
-        let api = self
-            .read()
-            .api
-            .clone()
-            .context("Reconnect to VRChat first.")?;
-        let items = api.inventory().await?;
-        self.write().items = Arc::new(items);
-        self.remote_thumbs.clear();
-        self.remote_previews.clear();
-        self.notify_remote_updated();
-        Ok(())
-    }
-
     pub(crate) async fn check_update(&self, manual: bool) -> Result<()> {
         let skipped = self.read().settings.skipped_update.clone();
         let offer = if let Some(fixture) = &self.fixture {
@@ -444,11 +413,13 @@ impl AppState {
         Ok(())
     }
 
-    pub(crate) async fn import_paths(&self, paths: Vec<PathBuf>) -> ApiResult<()> {
+    pub(crate) async fn import_paths(
+        &self,
+        paths: Vec<PathBuf>,
+    ) -> ApiResult<Option<(String, String)>> {
         if paths.len() > 256 {
             return Err(ApiError::bad("Choose up to 256 files or folders at once."));
         }
-        let _operation = self.begin_scope(BusyScope::Local, "Importing images…")?;
         let mut files = Vec::new();
         let mut directories = Vec::new();
         for path in paths {
@@ -495,6 +466,7 @@ impl AppState {
         if files.is_empty() && !has_directory {
             return Err(ApiError::bad("Choose a supported image file."));
         }
+        let first = files.first().cloned();
         imported.extend(files);
         imported.sort_unstable();
         imported.dedup();
@@ -505,9 +477,16 @@ impl AppState {
                 imported.clone(),
             )
             .await?;
+        let selection = first.and_then(|path| {
+            assets
+                .iter()
+                .find(|asset| same_path(&asset.path, &path))
+                .map(|asset| (asset.id.clone(), asset.relative_dir.clone()))
+        });
         let local_root = root.to_string_lossy().into_owned();
         self.update_settings(|settings| {
             settings.local_root = local_root;
+            settings.local_source = Some(kind);
         })?;
         let mut data = self.write();
         data.root = root;
@@ -517,8 +496,13 @@ impl AppState {
         drop(data);
         self.local_thumbs.clear();
         self.notify("local");
-        Ok(())
+        Ok(selection)
     }
+}
+
+pub(crate) fn expired_session(error: &anyhow::Error) -> Option<&'static str> {
+    (error.downcast_ref::<HttpError>()?.status == reqwest::StatusCode::UNAUTHORIZED)
+        .then_some("Sign in to VRChat in VRCX, then reconnect.")
 }
 
 pub(crate) fn remote_failure(error: &anyhow::Error) -> String {

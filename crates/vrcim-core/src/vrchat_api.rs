@@ -67,8 +67,14 @@ impl RemoteItem {
             if let Some(text) = version["status"].as_str() {
                 status = text;
             }
-            if let Some(text) = version["file"]["url"].as_str() {
-                preview_url = text;
+            if matches!(version["deleted"], Value::Null | Value::Bool(false))
+                && version
+                    .get("status")
+                    .is_none_or(|state| state == "complete")
+                && let Some(url) = version["file"]["url"].as_str()
+                && !url.is_empty()
+            {
+                preview_url = url;
             }
         }
         let number = |key: &str| {
@@ -81,7 +87,7 @@ impl RemoteItem {
             name: field(value, "name"),
             tag,
             mime_type: field(value, "mimeType"),
-            created_at,
+            created_at: created_at.or_else(|| value["created_at"].as_str()?.parse().ok()),
             status: status.into(),
             frames: number("frames"),
             fps: number("framesOverTime"),
