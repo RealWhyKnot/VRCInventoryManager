@@ -8,7 +8,7 @@ type Backdrop = "checker" | "dark" | "light";
 
 export type Scope = "local" | "remote";
 
-export type Operation = Scope | "upload" | "delete" | "reconnect" | "settings" | "update" | "browse";
+export type Operation = Scope | "upload" | "delete" | "reconnect" | "client" | "settings" | "update" | "browse";
 
 type Preferences = {
   backdrop: Backdrop;
@@ -37,8 +37,6 @@ export const storageKey = "vrcim.workbench";
 export const dropLimit = 32 * 1024 * 1024;
 
 export const rootSearch = byId("asset-search", HTMLInputElement);
-
-export const subfolders = byId("subfolders", HTMLInputElement);
 
 export const settingsDialog = byId("settings-dialog", HTMLDialogElement);
 
@@ -89,10 +87,6 @@ export function readFile(file: File): Promise<string> {
     reader.addEventListener("error", () => reject(new Error("Couldn’t read this image.")));
     reader.readAsDataURL(file);
   });
-}
-
-export function labelStyle(value: string): string {
-  return value === "zzz" ? "Zzz" : value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function detail(label: string, value: string, title = value): HTMLElement {

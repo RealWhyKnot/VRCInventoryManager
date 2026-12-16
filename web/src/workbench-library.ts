@@ -1,58 +1,98 @@
 import { nonEmpty, numberText } from "./format";
-import { logFailure, api, type Folder, type RootKind } from "./api";
-import { button, byId, element, emptyState, icon, setContents } from "./dom";
-import { findFolder, itemCount, localCard, normalizedPath, remoteCard, remoteFilters, sources, type RemoteFilter } from "./library";
+import { logFailure, api, type AnimationFilter, type Folder, type RootKind } from "./api";
+import { button, byId, element, emptyState, setContents } from "./dom";
+import { findFolder, itemCount, labelStyle, localCard, pathText, remoteCard, remoteFilters, sources, type RemoteFilter } from "./library";
 import type { Workbench } from "./workbench";
-import { errorText, pageSize, rootSearch, subfolders } from "./workbench-shared";
+import { errorText, rootSearch } from "./workbench-shared";
+
+function includeSubfolders(board: Workbench, isEnabled: boolean): void {
+  void board
+    .operate("settings", "Updating saved images…", async () => {
+      await api.settings({ includeSubfolders: isEnabled });
+      await board.loadState();
+      await board.loadLocal(true);
+    })
+    .catch(() => logFailure("Couldn’t change the subfolder setting"));
+}
+
+function folderChooser(board: Workbench): HTMLElement {
+  const path = board.prefs.customRoot;
+  if (!path) {
+    return button("Browse folder", "open", () => board.browse(), {
+      iconOnly: true,
+      class: "ghost-button",
+      title: board.working("browse", "Browse folder"),
+      disabled: board.isLocalBusy,
+      key: "browse",
+    });
+  }
+  const isActive = board.rootKind === "custom";
+  const name =
+    path
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .at(-1) ?? path;
+  const chooser = element(
+    "select",
+    { id: "custom-folder", "aria-label": "Custom folder", "data-key": "browse", title: path, disabled: board.isLocalBusy },
+    isActive ? null : element("option", { value: "", disabled: true }, "Folders"),
+    element("option", { value: "custom", title: path }, name),
+    element("option", { value: "browse" }, "Choose folder…")
+  );
+  chooser.value = isActive ? "custom" : "";
+  chooser.addEventListener("change", () => {
+    if (chooser.value === "custom") board.changeRoot("custom");
+    else if (chooser.value === "browse") board.browse();
+  });
+  return chooser;
+}
 
 export function renderLocalTools(this: Workbench): void {
-  const activeFolder = this.library && this.folder ? findFolder(this.library.folders, this.folder) : undefined;
-  const activePath = nonEmpty(activeFolder?.path) ?? nonEmpty(this.library?.root) ?? nonEmpty(this.state?.localRoot);
   setContents(
     byId("local-tools"),
-    button("Browse folder", "open", () => this.browse(), {
+    button("Open image", "image", () => this.importPaths(), {
       iconOnly: true,
       class: "ghost-button",
-      title: this.working("browse", "Browse folder"),
+      title: "Open image (Ctrl+O)",
       disabled: this.isLocalBusy,
-      key: "browse",
+      key: "open-image",
     }),
-    button(
-      "Open in Explorer",
-      "external",
-      () => {
-        if (!activePath) return;
-        void api.openExternal({ revealPath: activePath }).catch((error: unknown) => this.toast(errorText(error), "error"));
-      },
-      {
-        iconOnly: true,
-        class: "ghost-button",
-        title: activePath ? `Open ${activePath} in Explorer` : "No folder selected",
-        disabled: !activePath,
-        key: "open-active-folder",
-      }
-    ),
-    button("Refresh local files", "refresh", () => this.refreshLocal(), {
+    folderChooser(this),
+    button("Refresh saved images", "refresh", () => this.refreshLocal(), {
       iconOnly: true,
       class: "ghost-button",
-      title: this.working("local", "Refresh local files"),
+      title: this.working("local", "Refresh saved images"),
       disabled: this.isLocalBusy,
       key: "refresh-local",
     })
   );
   setContents(
     byId("sources"),
-    ...sources.map(([kind, label]) =>
-      button(label, null, () => this.changeRoot(kind), {
-        pressed: this.rootKind === kind,
-        disabled: this.isLocalBusy,
-        key: kind,
-      })
-    )
+    ...sources
+      .filter(([kind]) => kind !== "custom")
+      .map(([kind, label]) =>
+        button(label, null, () => this.changeRoot(kind), {
+          pressed: this.rootKind === kind,
+          title: kind === "photos" ? "VRChat screenshots" : `${this.clientName} · Saved instance ${label.toLowerCase()}`,
+          disabled: this.isLocalBusy,
+          key: kind,
+        })
+      )
   );
-  subfolders.checked = this.shouldIncludeSubfolders;
-  if (this.isSettingsBusy) subfolders.setAttribute("aria-disabled", "true");
-  else subfolders.removeAttribute("aria-disabled");
+  const filter = byId("animation-filter", HTMLSelectElement);
+  filter.value = this.animation;
+  filter.disabled = this.isLocalBusy;
+  byId("folder", HTMLSelectElement).disabled = this.isLocalBusy;
+  const { shouldIncludeSubfolders } = this;
+  setContents(
+    byId("subfolder-toggle"),
+    button("Subfolders", shouldIncludeSubfolders ? "check" : null, () => includeSubfolders(this, !shouldIncludeSubfolders), {
+      title: "Include images in subfolders",
+      pressed: shouldIncludeSubfolders,
+      key: "subfolders",
+      blocked: this.isSettingsBusy || this.isLocalBusy,
+    })
+  );
   byId("clear-search").hidden = !rootSearch.value;
 }
 
@@ -66,6 +106,8 @@ export function renderRemoteTools(this: Workbench): void {
       key: "refresh-remote",
     })
   );
+  byId("remote-controls").hidden = !this.isConnected;
+  byId("remote-tools").hidden = !this.isConnected;
   const { stickers, stickersMax, emojis, emojisMax } = this.counts;
   const stickersCap = stickersMax > 0 ? stickersMax : 18;
   const emojisCap = emojisMax > 0 ? emojisMax : 18;
@@ -79,13 +121,14 @@ export function renderRemoteTools(this: Workbench): void {
     ...remoteFilters.map(([filter, label]) => {
       const count = counts[filter];
       const capacity = filter === "stickers" ? stickersCap : filter === "emojis" ? emojisCap : 0;
-      const countText = !this.isConnected ? "" : filter === "all" ? numberText(count) : `${numberText(count)}/${numberText(capacity)}`;
+      const countText = !this.isConnected || filter === "all" ? "" : `${numberText(count)}/${numberText(capacity)}`;
       const quotaState = !this.isConnected || filter === "all" ? undefined : count >= capacity ? "full" : count >= capacity - 3 ? "near" : undefined;
       const choice = button(
         label,
         null,
         () => {
           this.prefs.remote = filter;
+          if (this.selected?.source === "remote" && !this.filteredRemote.some((item) => item.id === this.selectedId)) this.restoreSaved();
           this.persist();
           this.renderRemote();
           byId("remote-scroll").scrollTop = 0;
@@ -111,83 +154,59 @@ export function renderLocal(this: Workbench): void {
   this.renderLocalTools();
   this.renderFolders();
   this.renderLocalCollection();
-  const count = this.library?.assets.length;
+  const count = this.library?.matchedCount;
   byId("local-count").textContent = count === undefined ? "" : numberText(count);
 }
 
+function folderOptions(folders: Folder[], shouldInclude: boolean): HTMLOptionElement[] {
+  const options: HTMLOptionElement[] = [];
+  for (const folder of folders) {
+    const count = shouldInclude ? folder.totalCount : folder.directCount;
+    const label = pathText(folder.relativePath.replaceAll("\\", " / "), 46);
+    options.push(element("option", { value: folder.relativePath, title: folder.path }, `${label} · ${numberText(count)}`));
+    if (folder.children.length) options.push(...folderOptions(folder.children, shouldInclude));
+  }
+  return options;
+}
+
 export function renderFolders(this: Workbench): void {
-  const node = byId("folders");
-  const list = byId("folder-list");
   const root = this.library?.folders.find((folder) => !folder.relativePath);
   const children = root?.children ?? [];
-  if (!this.library?.folders.length || !children.length) {
-    node.hidden = true;
-    list.hidden = true;
-    list.replaceChildren();
+  const picker = byId("folder", HTMLSelectElement);
+  byId("folders").hidden = !children.length;
+  if (!children.length) {
+    picker.replaceChildren();
     return;
   }
-  node.hidden = false;
-  const toggle = byId("folders-toggle");
-  toggle.setAttribute("aria-expanded", String(this.isFolderExpanded));
-  toggle.replaceChildren(icon(this.isFolderExpanded ? "down" : "chevron"), element("span", { class: "button-label" }, "Folders"));
-  list.hidden = !this.isFolderExpanded;
-  if (this.isFolderExpanded) {
-    const rawRootPath = nonEmpty(root?.path) ?? nonEmpty(this.library.root) ?? nonEmpty(this.state?.localRoot);
-    const customName = rawRootPath?.split(/[\\/]/).filter(Boolean).at(-1);
-    const rootLabel = this.rootKind === "custom" && customName ? customName : "All";
-    setContents(
-      list,
-      this.folderRow("", rootLabel, root?.directCount ?? this.library.assets.filter((asset) => !asset.relativeDir).length, this.library.totalCount, 0),
-      ...children.map((folder) => this.folderNode(folder, 0))
-    );
-  } else {
-    list.replaceChildren();
-  }
-}
-
-export function folderNode(this: Workbench, folder: Folder, depth: number): HTMLElement {
-  const key = normalizedPath(folder.relativePath);
-  const selectedPath = normalizedPath(this.folder);
-  const isExpanded = this.openFolders.has(key) || selectedPath.startsWith(`${key}/`);
-  const item = this.folderRow(folder.relativePath, folder.name, folder.directCount, folder.totalCount, depth, folder.path);
-  if (folder.children.length && depth < 24) {
-    const expand = button(
-      `${isExpanded ? "Collapse" : "Expand"} ${folder.name}`,
-      isExpanded ? "down" : "chevron",
+  const isByMonth = this.shouldIncludeSubfolders && children.every((child) => !child.children.length && /^\d{4}-(0[1-9]|1[0-2])$/.test(child.name));
+  byId("subfolder-toggle").hidden = isByMonth;
+  const sorted = isByMonth ? [...children].sort((left, right) => right.name.localeCompare(left.name)) : children;
+  const summary = isByMonth ? "All months" : this.shouldIncludeSubfolders ? "All folders" : "This folder";
+  picker.replaceChildren(element("option", { value: "" }, summary), ...folderOptions(sorted, this.shouldIncludeSubfolders));
+  picker.value = this.folder;
+  const path = this.folder ? findFolder(children, this.folder)?.path : root?.path;
+  picker.title = path ?? summary;
+  setContents(
+    byId("folder-tools"),
+    button(
+      "Open in Explorer",
+      "external",
       () => {
-        if (isExpanded) {
-          this.openFolders.delete(key);
-          if (selectedPath.startsWith(`${key}/`)) this.chooseFolder(folder.relativePath);
-        } else this.openFolders.add(key);
-        this.renderFolders();
+        if (path) void api.openExternal({ revealPath: path }).catch((error: unknown) => this.toast(errorText(error), "error"));
       },
-      { iconOnly: true, class: "folder-expand", key: `expand:${key}` }
-    );
-    expand.setAttribute("aria-expanded", String(isExpanded));
-    item.firstElementChild?.append(expand);
-    if (isExpanded) {
-      const nested = element("ul", { class: "folder-list" });
-      for (const child of folder.children) nested.append(this.folderNode(child, depth + 1));
-      item.append(nested);
-    }
-  }
-  return item;
+      { iconOnly: true, class: "ghost-button", title: path ? `Open ${path} in Explorer` : "No folder selected", disabled: !path, key: "open-active-folder" }
+    )
+  );
 }
 
-export function folderRow(this: Workbench, path: string, name: string, direct: number, total: number, depth: number, title = name): HTMLElement {
-  const isSelected = normalizedPath(path) === normalizedPath(this.folder);
-  const row = button(name, path ? "folder" : "layers", () => this.chooseFolder(path), {
-    class: "folder-row",
-    pressed: isSelected,
-    title,
-    key: `folder:${path}`,
-  });
-  const countTitle = `${itemCount(direct, "file")} here, ${numberText(total)} total`;
-  row.append(element("span", { class: "folder-count numeric", title: countTitle, "aria-hidden": "true" }, `${numberText(direct)} / ${numberText(total)}`));
-  row.setAttribute("aria-label", `${name}, ${countTitle}`);
-  const line = element("div", { class: "folder-line" }, row);
-  line.style.setProperty("--folder-indent", `${Math.min(depth, 5) * 12}px`);
-  return element("li", {}, line);
+function emptyFolder(board: Workbench): HTMLElement {
+  const source = board.rootKind;
+  const browse = button("Choose folder", "open", () => board.browse(), { disabled: board.isLocalBusy });
+  if (source === "custom" || source === "photos") {
+    return emptyState(source === "photos" ? "No VRChat photos" : "No saved images", "Choose a folder or drop an image here.", browse);
+  }
+  const name = source === "emoji" ? "emojis" : source;
+  return emptyState(`No saved ${name}`, `Check “Save Instance ${labelStyle(source)} to File” in ${board.clientName} settings.`, browse);
 }
 
 export function renderLocalCollection(this: Workbench): void {
@@ -206,52 +225,54 @@ export function renderLocalCollection(this: Workbench): void {
       )
     );
   } else if (!this.library || (!assets.length && this.isLocalBusy && !this.query)) {
-    setContents(node, this.loading(nonEmpty(this.state?.localBusyMessage) ?? nonEmpty(this.state?.busyMessage) ?? "Loading files…", true));
+    setContents(node, this.loading(nonEmpty(this.state?.localBusyMessage) ?? "Loading saved images…", true));
+  } else if (
+    !assets.length &&
+    !this.query &&
+    this.animation === "all" &&
+    !this.shouldIncludeSubfolders &&
+    findFolder(this.library.folders, this.folder)?.children.length
+  ) {
+    setContents(
+      node,
+      emptyState(
+        "Images are in subfolders",
+        undefined,
+        button("Include subfolders", "open", () => includeSubfolders(this, true), {
+          key: "include-subfolders",
+          disabled: this.isSettingsBusy,
+        })
+      )
+    );
   } else if (!assets.length) {
     setContents(
       node,
-      this.query
+      this.query || this.animation !== "all"
         ? emptyState(
-            "No matching files",
+            "No matching images",
             undefined,
-            button("Clear search", "close", () => this.clearSearch())
-          )
-        : emptyState(
-            "No images in this folder",
-            undefined,
-            button("Choose folder", "open", () => this.browse(), {
-              class: "primary-button",
-              disabled: this.isLocalBusy,
-            }),
-            button("Refresh", "refresh", () => this.refreshLocal(), {
-              disabled: this.isLocalBusy,
+            button("Clear filters", "close", () => {
+              this.animation = "all";
+              if (this.query) this.clearSearch();
+              else void this.loadLocal(true).catch(() => logFailure("Couldn’t clear the image filter"));
             })
           )
+        : emptyFolder(this)
     );
   } else {
     const list = element(
       "div",
-      { class: "asset-grid", role: "list", "aria-label": "Local files" },
-      assets
-        .slice(0, this.visibleLimit)
-        .map((asset) => localCard(asset, this.selected?.source === "local" && this.selectedId === asset.id, () => this.select({ source: "local", asset })))
+      { class: "asset-grid", role: "list", "aria-label": "Saved images" },
+      assets.map((asset) => localCard(asset, this.selected?.source === "local" && this.selectedId === asset.id, () => this.select({ source: "local", asset })))
     );
     setContents(node, list);
   }
 }
 
-export function loadMoreLocal(this: Workbench): void {
-  const assets = this.library?.assets ?? [];
-  if (this.visibleLimit >= assets.length) return;
-  const grid = byId("local-collection").querySelector(".asset-grid");
-  if (!grid) return;
-  const start = this.visibleLimit;
-  this.visibleLimit = Math.min(assets.length, this.visibleLimit + pageSize);
-  const fragment = document.createDocumentFragment();
-  for (const asset of assets.slice(start, this.visibleLimit)) {
-    fragment.append(localCard(asset, this.selected?.source === "local" && this.selectedId === asset.id, () => this.select({ source: "local", asset })));
-  }
-  grid.append(fragment);
+export function filterAnimation(this: Workbench, animation: AnimationFilter): void {
+  if (animation === this.animation) return;
+  this.animation = animation;
+  void this.loadLocal(true).catch(() => logFailure("Couldn’t filter saved images"));
 }
 
 export function renderRemote(this: Workbench): void {
@@ -269,12 +290,21 @@ export function renderRemote(this: Workbench): void {
         })
       )
     );
-  } else if ((!this.state && !this.inventory) || (!this.isConnected && this.isRemoteBusy && !this.state?.authError)) {
-    setContents(node, this.loading(nonEmpty(this.state?.remoteBusyMessage) ?? nonEmpty(this.state?.busyMessage) ?? "Loading inventory…", false));
+  } else if ((!this.inventory && (!this.state || this.isConnected)) || (!this.isConnected && this.isRemoteBusy && !this.state?.authError)) {
+    setContents(node, this.loading(nonEmpty(this.state?.remoteBusyMessage) ?? nonEmpty(this.state?.busyMessage) ?? "Loading VRChat inventory…", false));
   } else if (!this.isConnected) {
-    setContents(node, emptyState("VRChat disconnected", "Open VRCX and click Reconnect."));
+    setContents(
+      node,
+      emptyState(
+        `Connect through ${this.clientName}`,
+        this.state?.authError ?? this.inventory?.authError ?? `Open ${this.clientName}, sign in to VRChat and reconnect.`
+      )
+    );
   } else if (!this.filteredRemote.length) {
-    setContents(node, emptyState(this.prefs.remote === "all" ? "No stickers or emojis in VRChat" : `No ${this.prefs.remote} in VRChat`));
+    setContents(
+      node,
+      !this.inventory?.items.length ? emptyState("No custom emojis or stickers", "Uploads require VRC+.") : emptyState(`No custom ${this.prefs.remote}`)
+    );
   } else {
     const grid = element(
       "div",
@@ -297,7 +327,7 @@ export function loading(this: Workbench, label: string, isLocal: boolean): HTMLE
   return element(
     "div",
     { class: "loading-state", role: "status" },
-    element("span", { class: "loading-label" }, icon("refresh"), label),
+    element("span", { class: "loading-label" }, label),
     element(
       "div",
       {
@@ -311,10 +341,6 @@ export function loading(this: Workbench, label: string, isLocal: boolean): HTMLE
 
 export function changeRoot(this: Workbench, kind: RootKind): void {
   if (kind === this.rootKind) return;
-  if (kind === "custom" && !this.prefs.customRoot) {
-    this.browse();
-    return;
-  }
   const path = kind === "custom" ? this.prefs.customRoot : undefined;
   void this.operate("local", "Opening folder…", async () => {
     await api.selectRoot(kind, this.shouldIncludeSubfolders, nonEmpty(path) ?? undefined);
@@ -355,7 +381,7 @@ export function reconnect(this: Workbench): void {
     await this.loadState();
     await Promise.all([this.loadRemote(), this.loadLocal()]);
     if (this.isConnected) this.toast("Connected to VRChat");
-    else throw new Error(this.state?.authError ?? this.inventory?.authError ?? "Not connected to VRChat. Open VRCX and click Reconnect.");
+    else throw new Error(this.state?.authError ?? this.inventory?.authError ?? `Sign in to ${this.clientName} and reconnect.`);
   }).catch(() => logFailure("Background workbench-library operation failed"));
 }
 
@@ -364,7 +390,6 @@ export function chooseFolder(this: Workbench, path: string): void {
   this.folder = path;
   this.prefs.folders[this.rootKind] = path;
   this.persist();
-  this.visibleLimit = pageSize;
   this.renderFolders();
   void this.loadLocal(true).catch(() => logFailure("Background workbench-library operation failed"));
 }
@@ -382,7 +407,6 @@ export function applySearch(this: Workbench): void {
   if (query === this.query) return;
   this.query = query;
   this.persist();
-  this.visibleLimit = pageSize;
   void this.loadLocal(true).catch(() => logFailure("Background workbench-library operation failed"));
 }
 

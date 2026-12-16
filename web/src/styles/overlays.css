@@ -2,20 +2,21 @@
   min-block-size: 100%;
 }
 
-.collection:has(> .empty-state) {
+.collection:has(> .loading-state) {
   display: grid;
   align-content: center;
 }
 
 .empty-state {
   display: grid;
-  justify-items: start;
-  align-content: start;
+  justify-items: center;
   gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--color-background-sunken);
+  padding: clamp(var(--space-5), 16vh, 180px) var(--space-3) var(--space-3);
+  text-align: center;
+}
+
+.remote-scroll .empty-state {
+  padding-block-start: 28vh;
 }
 
 .empty-state p {
@@ -40,19 +41,13 @@
 .loading-state {
   display: grid;
   gap: var(--space-3);
-  padding-block-start: var(--space-1);
+  padding-block: var(--space-1) 8vh;
 }
 
 .loading-label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  justify-self: center;
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-}
-
-.loading-label .icon {
-  color: var(--color-accent);
 }
 
 .loading-block {
@@ -100,7 +95,7 @@ dialog {
   position: fixed;
   z-index: var(--layer-dialog);
   inset: 50% auto auto 50%;
-  inline-size: min(480px, calc(100% - 48px));
+  inline-size: min(464px, calc(100% - 48px));
   max-block-size: calc(100% - 48px);
   margin: 0;
   padding: 0;
@@ -370,9 +365,6 @@ dialog::backdrop {
   }
 
   .ghost-button:hover:not(:disabled, [aria-disabled="true"]),
-  .folders-toggle:hover:not(:disabled, [aria-disabled="true"]),
-  .folder-row:hover:not(:disabled, [aria-disabled="true"]),
-  .folder-expand:hover:not(:disabled, [aria-disabled="true"]),
   .search-clear:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: transparent;
     background: var(--color-surface-hover);
@@ -402,41 +394,18 @@ dialog::backdrop {
     background: var(--color-surface-hover);
   }
 
-  .asset-tile[aria-current="true"]:hover,
-  .remote-tile[aria-current="true"]:hover {
-    border-color: var(--color-accent);
-    background: var(--color-accent-subtle);
-  }
-
   .switch-label:hover :where(input:not(:disabled, [aria-disabled="true"])) + .switch-track {
     border-color: var(--color-accent);
   }
 }
 
-@media (width <= 1120px) {
-  .asset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .folders-head {
-    gap: var(--space-2);
-  }
-}
-
-@media (width >= 1320px) {
-  .remote-filters,
-  .remote-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .remote-filters .button {
-    justify-content: center;
-    padding-inline: var(--space-1);
-  }
-}
-
 @media (width >= 1660px) {
-  .asset-grid {
+  .workbench {
+    --saved-width: 460px;
+  }
+
+  .asset-grid,
+  .remote-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

@@ -1,7 +1,7 @@
 import { nonEmpty } from "./format";
 import { logFailure, api, type RemoteItem, type UpdateAction } from "./api";
 import { button, byId, element, icon, setContents, thumbnail } from "./dom";
-import { pathText, remoteKindLabel } from "./library";
+import { pathText, remoteKindLabel, remoteName } from "./library";
 import type { Workbench } from "./workbench";
 import { type Operation, settingsDialog, deleteDialog, updateDialog, errorText, detail } from "./workbench-shared";
 
@@ -16,10 +16,20 @@ export function openSettings(this: Workbench): void {
   this.showDialog(settingsDialog);
 }
 
+export function syncModalState(): void {
+  const isOpen = settingsDialog.open || deleteDialog.open || updateDialog.open;
+  for (const id of ["topbar", "workbench", "toasts"]) {
+    const area = byId(id);
+    if (isOpen) area.setAttribute("aria-disabled", "true");
+    else area.removeAttribute("aria-disabled");
+  }
+}
+
 export function showDialog(this: Workbench, dialog: HTMLDialogElement): void {
   byId("drop-zone").hidden = true;
   byId("workbench").removeAttribute("data-dropping");
   if (!dialog.open) dialog.showModal();
+  syncModalState();
 }
 
 export function dialogHeading(this: Workbench, id: string, title: string, dialog: HTMLDialogElement): HTMLElement {
@@ -106,7 +116,10 @@ export function renderSettings(this: Workbench): void {
       element(
         "dl",
         { class: "settings-details" },
-        detail("VRCX", nonEmpty(state?.vrcxVersion) ?? "Not detected"),
+        detail(
+          this.clientName,
+          state?.vrcxVersion && state.vrcxVersion !== this.clientName ? state.vrcxVersion : this.isConnected ? "Connected" : "Not connected"
+        ),
         detail("VRChat", this.isConnected ? (nonEmpty(state?.user?.displayName) ?? "Connected") : "Disconnected"),
         detail("App version", nonEmpty(state?.version) ?? "Unknown")
       ),
@@ -170,6 +183,7 @@ export function checkForUpdate(this: Workbench): void {
 }
 
 export function openDelete(this: Workbench, item: RemoteItem): void {
+  if (this.isRemoteBusy || !this.account || deleteDialog.open || !this.inventory?.items.some((candidate) => candidate.id === item.id)) return;
   this.pendingDelete = item;
   this.operationError = "";
   this.renderDelete();
@@ -178,7 +192,8 @@ export function openDelete(this: Workbench, item: RemoteItem): void {
 
 export function renderDelete(this: Workbench): void {
   const item = this.pendingDelete;
-  if (!item) return;
+  const account = this.account;
+  if (!item || !account) return;
   const cancel = button("Cancel", null, () => closeDialog(deleteDialog), {
     key: "cancel-delete",
     blocked: this.isDeleting,
@@ -186,7 +201,7 @@ export function renderDelete(this: Workbench): void {
   cancel.setAttribute("autofocus", "");
   setContents(
     deleteDialog,
-    this.dialogHeading("delete-title", "Delete from VRChat?", deleteDialog),
+    this.dialogHeading("delete-title", `Delete this ${remoteKindLabel(item).toLowerCase()} from VRChat?`, deleteDialog),
     element(
       "div",
       { class: "dialog-body" },
@@ -197,11 +212,11 @@ export function renderDelete(this: Workbench): void {
         element(
           "div",
           { class: "delete-name" },
-          element("strong", { class: "truncate", title: item.name }, item.name),
-          element("span", {}, remoteKindLabel(item))
+          element("strong", { class: "truncate", title: remoteName(item) }, remoteName(item)),
+          element("span", {}, `${this.state?.user?.displayName ?? "My inventory"} · ${this.clientName}`)
         )
       ),
-      element("p", {}, "Local files stay untouched."),
+      element("p", {}, "Saved copies stay on your PC."),
       ...this.dialogStatus("delete")
     ),
     element(
@@ -213,7 +228,7 @@ export function renderDelete(this: Workbench): void {
         "trash",
         () => {
           void this.operate("delete", "Deleting…", async () => {
-            await api.deleteRemote(item.id);
+            await api.deleteRemote(account, item.id);
             closeDialog(deleteDialog);
             this.toast("Deleted from VRChat");
             await this.loadState();
@@ -225,7 +240,7 @@ export function renderDelete(this: Workbench): void {
         },
         {
           class: "danger-primary",
-          blocked: this.isRemoteBusy,
+          blocked: this.isRemoteBusy || !this.isConnected,
           key: "confirm-delete",
         }
       )

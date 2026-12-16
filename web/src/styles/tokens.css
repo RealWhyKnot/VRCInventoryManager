@@ -1,7 +1,6 @@
 :root {
   color-scheme: dark;
 
-  --folder-indent: 0px;
   --progress-fill: 0%;
   --update-progress: 0%;
   --layer-raised: 1;

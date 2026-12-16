@@ -19,7 +19,7 @@ const maxGifPixels = 4 * 1024 * 1024;
 const maxGifWork = 96 * 1024 * 1024;
 
 function canvas2d(width: number, height: number) {
-  const canvas = element("canvas", { width, height, class: "preview-media" });
+  const canvas = element("canvas", { width, height, class: "preview-media animated-preview" });
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas is unavailable.");
   return { canvas, context };
@@ -210,6 +210,10 @@ export class Player {
     if (shouldNotify) this.onLoopChange?.(loop);
   }
 
+  get sourceFps(): number | null {
+    return this.animation?.fps ?? null;
+  }
+
   setFpsOverride(fps: number | null): void {
     const next = fps !== null && Number.isFinite(fps) && fps >= 1 && fps <= 64 ? Math.round(fps) : null;
     if (this.fpsOverride === next) return;
@@ -222,13 +226,14 @@ export class Player {
     }
   }
 
-  async show(item: PreviewItem): Promise<void> {
+  async show(item: PreviewItem, options: { sticker?: boolean; loop?: LoopStyle; fps?: number | null } = {}): Promise<void> {
     this.clear();
     const token = this.token;
     const controller = new AbortController();
     this.request = controller;
     const asset = item.source === "drop" ? null : item.asset;
-    const url = item.source === "drop" ? item.url : item.asset.previewUrl || item.asset.thumbUrl;
+    const isSticker = item.source === "local" && options.sticker === true;
+    const url = item.source === "drop" ? item.url : isSticker ? `${item.asset.previewUrl}?sticker=true` : item.asset.previewUrl || item.asset.thumbUrl;
     const name = item.source === "drop" ? item.name : item.asset.name;
     const isGif =
       item.source === "drop"
@@ -236,20 +241,21 @@ export class Player {
         : item.source === "local"
           ? item.asset.isGif
           : /\.gif(?:$|[?#])/i.test(url) || /\.gif$/i.test(item.asset.name);
-    this.loop = asset?.loopStyle?.toLowerCase() === "pingpong" ? "pingpong" : "linear";
+    this.loop = options.loop ?? (asset?.loopStyle?.toLowerCase() === "pingpong" ? "pingpong" : "linear");
+    this.fpsOverride = options.fps ?? null;
     const loading = element("span", { class: "preview-status", role: "status" }, "Loading preview…");
     this.surface.replaceChildren(loading);
     try {
       let animation: Animation | null = null;
-      if (isGif) {
+      if (!isSticker && item.source === "local" && item.asset.isAnimated) {
+        const metadata = await api.spriteSheet(item.asset.id, item.asset.spriteSheetUrl, controller.signal);
+        if (token !== this.token) return;
+        animation = sheetAnimation(await loadImage(metadata.imageUrl || url), metadata);
+      } else if (!isSticker && isGif) {
         animation = await gifAnimation(item, url, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])).catch(() => {
           if (!controller.signal.aborted) logFailure("Using image fallback for GIF preview");
           return null;
         });
-      } else if (item.source === "local" && item.asset.isSpriteSheet) {
-        const metadata = await api.spriteSheet(item.asset.id, item.asset.spriteSheetUrl);
-        if (token !== this.token) return;
-        animation = sheetAnimation(await loadImage(metadata.imageUrl || url), metadata);
       } else if (item.source === "remote" && (item.asset.frames ?? 0) > 1) {
         const image = await loadImage(url);
         animation = sheetAnimation(image, remoteSheet(item.asset, image));
@@ -346,7 +352,8 @@ export class Player {
     animation.draw(this.index);
     const fps = decimalText(this.fpsOverride ?? animation.fps);
     const current = this.index + 1;
-    this.readout.textContent = `${current} / ${animation.frames} · ${fps} fps`;
+    this.readout.textContent = `${current} / ${animation.frames}`;
+    this.readout.title = `${fps} fps`;
     this.readout.setAttribute("aria-label", `Frame ${current} of ${animation.frames}, ${fps} fps`);
     this.scrubber.value = String(current);
     this.scrubber.setAttribute("aria-valuetext", `Frame ${current} of ${animation.frames}`);

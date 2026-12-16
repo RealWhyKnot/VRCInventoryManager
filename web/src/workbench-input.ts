@@ -1,9 +1,7 @@
 import { logFailure, api } from "./api";
 import { byId } from "./dom";
-import { normalizedPath } from "./library";
-import { type PreviewItem } from "./playback";
 import type { Workbench } from "./workbench";
-import { type Scope, pageSize, dropLimit, rootSearch, settingsDialog, deleteDialog, updateDialog, errorText, readFile } from "./workbench-shared";
+import { type Scope, dropLimit, rootSearch, settingsDialog, deleteDialog, updateDialog, errorText, readFile } from "./workbench-shared";
 
 function gridColumns(scope: Scope): number {
   const container = byId(scope === "local" ? "local-collection" : "remote-collection");
@@ -27,6 +25,11 @@ function gridColumns(scope: Scope): number {
 
 export function handleKeys(this: Workbench, event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || settingsDialog.open || deleteDialog.open || updateDialog.open) return;
+  if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "o") {
+    event.preventDefault();
+    if (!event.repeat && !this.isLocalBusy) this.importPaths();
+    return;
+  }
   const target = event.target;
   if (target instanceof HTMLElement && (target.closest("input, select, textarea, [contenteditable]") || target.isContentEditable)) return;
   if ((event.ctrlKey && event.key.toLowerCase() === "f") || (event.key === "/" && !event.ctrlKey && !event.altKey && !event.metaKey)) {
@@ -46,40 +49,37 @@ export function handleKeys(this: Workbench, event: KeyboardEvent): void {
   const focusedKey = target instanceof HTMLElement ? target.getAttribute("data-key") : null;
   if (focusedKey && (!focusScope || !/^(local|remote):/.test(focusedKey))) return;
   const scope: Scope = focusScope?.classList.contains("remote-scroll") || (!focusScope && this.selected?.source === "remote") ? "remote" : "local";
-  const items: PreviewItem[] =
-    scope === "remote"
-      ? this.filteredRemote.map((asset) => ({ source: "remote", asset }))
-      : (this.library?.assets ?? []).map((asset) => ({ source: "local", asset }));
+  const items = scope === "remote" ? this.filteredRemote : (this.library?.assets ?? []);
   if (!items.length) return;
   const focusedItem = target instanceof HTMLElement ? target.closest<HTMLElement>('[role="listitem"][data-key]') : null;
   const focusedItemKey = focusedItem?.getAttribute("data-key") ?? null;
   const prefix = `${scope}:`;
   const focusedId = focusScope && focusedItemKey?.startsWith(prefix) ? focusedItemKey.slice(prefix.length) : null;
   const startId = focusedId ?? (this.selected?.source === scope ? this.selectedId : null);
-  const index = startId !== null ? items.findIndex((item) => item.source !== "drop" && item.asset.id === startId) : -1;
+  const offset = scope === "local" ? (this.library?.start ?? 0) : 0;
+  const total = scope === "local" ? (this.library?.matchedCount ?? 0) : items.length;
+  const index = startId !== null ? items.findIndex((item) => item.id === startId) : -1;
+  const current = index + offset;
   let next: number;
-  if (key === "Home") {
-    next = 0;
-  } else if (key === "End") {
-    next = items.length - 1;
-  } else if (index < 0) {
-    next = key === "ArrowLeft" || key === "ArrowUp" ? items.length - 1 : 0;
-  } else {
+  if (key === "Home") next = 0;
+  else if (key === "End") next = total - 1;
+  else if (index < 0) next = key === "ArrowLeft" || key === "ArrowUp" ? offset + items.length - 1 : offset;
+  else if (key === "ArrowLeft") next = Math.max(0, current - 1);
+  else if (key === "ArrowRight") next = Math.min(total - 1, current + 1);
+  else {
     const columns = gridColumns(scope);
-    if (key === "ArrowLeft") next = Math.max(0, index - 1);
-    else if (key === "ArrowRight") next = Math.min(items.length - 1, index + 1);
-    else if (key === "ArrowUp") next = index - columns >= 0 ? index - columns : index;
-    else next = Math.min(items.length - 1, index + columns);
+    if (key === "ArrowUp") next = current >= columns ? current - columns : current;
+    else next = Math.min(total - 1, current + columns);
   }
-  const item = items[next];
-  if (!item || item.source === "drop") return;
   event.preventDefault();
-  if (scope === "local" && next >= this.visibleLimit) {
-    this.visibleLimit = Math.ceil((next + 1) / pageSize) * pageSize;
-    this.renderLocalCollection();
+  if (scope === "local") {
+    void this.navigateLocal(next).catch(() => logFailure("Couldn’t select the next image"));
+    return;
   }
-  this.select(item);
-  this.focusItem(scope, item.asset.id);
+  const item = this.filteredRemote[next];
+  if (!item) return;
+  this.select({ source: "remote", asset: item });
+  this.focusItem(scope, item.id);
 }
 
 export function focusItem(this: Workbench, scope: Scope, id: string): void {
@@ -139,8 +139,8 @@ export function mountDrop(this: Workbench): void {
   });
 }
 
-export function importPaths(this: Workbench, paths: string[]): void {
-  if (!paths.length) {
+export function importPaths(this: Workbench, paths?: string[]): void {
+  if (paths && !paths.length) {
     this.toast("Couldn’t read the dropped files.", "error");
     return;
   }
@@ -150,19 +150,19 @@ export function importPaths(this: Workbench, paths: string[]): void {
   }
   this.isDropExpected = false;
   this.dropSequence++;
-  void this.operate("local", "Importing files…", async () => {
-    await api.importPaths(paths);
+  void this.operate("local", paths ? "Opening files…" : "Choosing an image…", async () => {
+    const { importedId, importedFolder } = await api.importPaths(paths);
+    if (!paths && !importedId) return;
     await this.loadState();
-    this.importedPaths = paths.map(normalizedPath);
     if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
     this.searchTimer = null;
-    this.folder = "";
-    this.prefs.folders[this.rootKind] = "";
+    this.folder = this.shouldIncludeSubfolders ? "" : (importedFolder ?? "");
+    this.prefs.folders[this.rootKind] = this.folder;
     this.query = rootSearch.value = "";
-    this.visibleLimit = pageSize;
+    this.animation = "all";
     this.persist();
-    await this.loadLocal(true);
-    this.toast("Imported files");
+    await this.loadLocal(true, importedId ?? undefined);
+    this.toast(importedId ? "Opened saved image" : "Opened folder");
   }).catch(() => logFailure("Background workbench-input operation failed"));
 }
 
@@ -174,7 +174,7 @@ export async function inspectDrop(this: Workbench, file: File | undefined): Prom
     this.importPaths([path]);
     return;
   }
-  if (file.size > dropLimit || (!file.type.startsWith("image/") && !/\.(png|gif|jpe?g|webp|bmp|tiff?)$/i.test(file.name))) {
+  if (file.size > dropLimit || (!file.type.startsWith("image/") && !/\.(png|gif|jpe?g|bmp|tiff?)$/i.test(file.name))) {
     this.toast("Drop an image smaller than 32 MB.", "error");
     return;
   }

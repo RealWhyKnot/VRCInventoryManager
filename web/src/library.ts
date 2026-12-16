@@ -1,9 +1,9 @@
 import { nonEmpty, dateText, decimalText, numberText } from "./format";
-import type { Folder, LocalAsset, RemoteItem, RemoteMatch, RootKind } from "./api";
+import type { Companion, Folder, LocalAsset, RemoteItem, RemoteMatch, RootKind } from "./api";
 import { button, element, icon, thumbnail } from "./dom";
 
 export const sources: readonly [RootKind, string][] = [
-  ["emoji", "Emoji"],
+  ["emoji", "Emojis"],
   ["stickers", "Stickers"],
   ["prints", "Prints"],
   ["photos", "Photos"],
@@ -44,8 +44,8 @@ export type RemoteFilter = "all" | "stickers" | "emojis";
 
 export const remoteFilters: readonly [RemoteFilter, string][] = [
   ["all", "All"],
-  ["stickers", "Stickers"],
   ["emojis", "Emojis"],
+  ["stickers", "Stickers"],
 ];
 
 export const itemCount = (count: number, singular: string, plural = `${singular}s`) => `${numberText(count)} ${count === 1 ? singular : plural}`;
@@ -64,8 +64,12 @@ export function matchKindLabel(tag: string): string {
   return "Emoji";
 }
 
-export function formatRemoteMatches(matches: readonly RemoteMatch[]): string {
-  return Array.from(new Set(matches.map((match) => matchKindLabel(match.tag)))).join(", ");
+export function matchLabel(match: RemoteMatch): string {
+  return match.confirmed ? "In your inventory" : "Similar image in your inventory";
+}
+
+export function companionLabel(client: Companion): string {
+  return client === "vrcxtra" ? "VRCXtra" : "VRCX";
 }
 
 export function remoteKind(item: RemoteItem): "sticker" | "emoji" | "animated" {
@@ -101,34 +105,74 @@ export function pathText(path: string, limit = 56): string {
   return `${head}…${tail.slice(-(limit - head.length - 1))}`;
 }
 
-function effectLabel(value: string): string {
-  return value === "zzz" ? "Zzz" : value.charAt(0).toUpperCase() + value.slice(1);
+export function labelStyle(value: string): string {
+  return value === "zzz" ? "ZZZ" : value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function imageName(file: string): string {
+  const stem = file.replace(/\.(png|gif|jpe?g|bmp|tiff?)$/i, "");
+  return stem.replace(/_[a-z]+animationStyle(?:_\d+frames_\d+fps_(?:linear|pingpong)loopStyle)?$/i, "") || stem || file;
+}
+
+export function sameRevision(left: LocalAsset, right: LocalAsset): boolean {
+  return left.id === right.id && left.modifiedMs === right.modifiedMs && left.sizeBytes === right.sizeBytes;
+}
+
+export function localName(asset: LocalAsset): string {
+  return asset.instance ? (asset.instance.player ?? asset.instance.date ?? savedKind(asset)) : imageName(asset.name);
+}
+
+export function savedKind(asset: LocalAsset): string {
+  if (asset.instance?.kind === "print") return "Print";
+  if (asset.instance?.kind === "sticker") return "Sticker";
+  if (asset.isAnimated) return asset.isGif ? "GIF" : "Animated emoji";
+  return asset.instance ? "Emoji" : formatExt(asset.ext);
+}
+
+export function remoteName(item: RemoteItem): string {
+  const name = imageName(item.name.trim());
+  return !name || /^(?:blob|image|emoji(?:animated)?|sticker|file|upload|untitled|(?:file|inv|usr)_.+|[0-9a-f-]{32,})$/i.test(name)
+    ? remoteKindLabel(item)
+    : name;
+}
+
+export function remoteStatus(item: RemoteItem): string | null {
+  const status = item.status?.trim();
+  if (!status || /^(available|complete|completed|ready|synced)$/i.test(status)) return item.previewUrl ? null : "No preview";
+  return /^(waiting|processing|pending|queued)$/i.test(status) ? "Processing" : labelStyle(status);
+}
+
+function animationBadge(isGif: boolean): HTMLElement {
+  return element("span", { class: "animation-badge", role: "img", "aria-label": isGif ? "GIF" : "Animated emoji" }, icon("film"), isGif ? "GIF" : null);
 }
 
 export function localCard(asset: LocalAsset, isSelected: boolean, action: () => void): HTMLElement {
-  const matchLabel = asset.remoteMatches.length > 0 ? `Already on VRChat (${formatRemoteMatches(asset.remoteMatches)})` : "";
+  const match = asset.remoteMatches[0];
+  const label = match ? matchLabel(match) : "";
+  const name = localName(asset);
+  const details = [
+    savedKind(asset),
+    asset.frames ? `${asset.frames} frames` : "",
+    asset.fps ? `${asset.fps} fps` : "",
+    formatSize(asset.sizeBytes, asset.sizeText),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const tile = element(
     "div",
     {
       role: "listitem",
       tabindex: "0",
       class: "asset-tile",
-      title: asset.name,
+      title: [asset.name, details, label].filter(Boolean).join("\n"),
+      "aria-label": [name, savedKind(asset), label].filter(Boolean).join(", "),
       "aria-current": isSelected ? "true" : undefined,
       "data-key": `local:${asset.id}`,
     },
     thumbnail(asset.thumbUrl, "asset-thumbnail"),
-    matchLabel ? element("span", { class: "uploaded-badge", role: "img", "aria-label": matchLabel, title: matchLabel }, icon("check")) : null,
-    asset.isAnimated || asset.isGif || asset.isSpriteSheet
-      ? element("span", { class: "animation-badge numeric" }, icon("film"), asset.isGif ? "GIF" : asset.frames ? `${asset.frames}f` : "Anim")
-      : null,
-    element("span", { class: "asset-name truncate" }, asset.name),
-    element(
-      "span",
-      { class: "asset-meta numeric" },
-      element("span", {}, formatExt(asset.ext)),
-      element("span", {}, formatSize(asset.sizeBytes, asset.sizeText))
-    )
+    match?.confirmed ? element("span", { class: "uploaded-badge", role: "img", "aria-label": label, title: label }, icon("check")) : null,
+    asset.isAnimated ? animationBadge(asset.isGif) : null,
+    element("span", { class: "asset-name truncate" }, name)
   );
   tile.addEventListener("click", action);
   tile.addEventListener("keydown", (event) => {
@@ -144,11 +188,10 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isRemoteBusy: 
   const date = item.createdAt ? new Date(item.createdAt) : null;
   const validDate = date && Number.isFinite(date.getTime()) ? date : null;
   const kind = remoteKind(item);
-  const status = nonEmpty(item.status?.trim()) ?? "Available";
-  const isAvailable = /^(available|complete|completed|ready|synced)$/i.test(status);
+  const status = remoteStatus(item);
   const image = thumbnail(item.thumbUrl || item.previewUrl, "remote-thumbnail");
   const deleteButton = button(
-    `Delete ${item.name} from VRChat`,
+    `Delete ${remoteName(item)} from VRChat`,
     "trash",
     (event) => {
       event.stopPropagation();
@@ -162,20 +205,27 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isRemoteBusy: 
       key: `delete:${item.id}`,
     }
   );
-  const shortKind = kind === "animated" ? "Animated" : remoteKindLabel(item);
+  const name = remoteName(item);
   const styleText = nonEmpty(item.animationStyle);
+  const caption =
+    name !== remoteKindLabel(item)
+      ? name
+      : kind !== "sticker" && styleText && styleText.toLowerCase() !== "stop"
+        ? labelStyle(styleText)
+        : validDate
+          ? dateText(validDate)
+          : name;
   const tooltipParts = [
-    item.name,
-    remoteKindLabel(item),
-    styleText ? `Effect: ${effectLabel(styleText)}` : null,
+    name,
+    name === remoteKindLabel(item) ? null : remoteKindLabel(item),
+    styleText ? `Animation style · ${labelStyle(styleText)}` : null,
     kind === "animated" && item.frames
       ? `${numberText(item.frames)} frames, ${numberText(item.fps ?? 15)} fps${
           item.loopStyle ? ` (${item.loopStyle.toLowerCase() === "pingpong" ? "Ping-pong" : "Linear"})` : ""
         }`
       : null,
     validDate ? `Uploaded ${dateText(validDate, true)}` : null,
-    !isAvailable ? `Status: ${status}` : null,
-    item.id,
+    status,
   ].filter((part): part is string => part !== null);
   const tile = element(
     "div",
@@ -184,19 +234,21 @@ export function remoteCard(item: RemoteItem, isSelected: boolean, isRemoteBusy: 
       tabindex: "0",
       class: "remote-tile",
       title: tooltipParts.join("\n"),
+      "aria-label": tooltipParts.join(", "),
       "aria-current": isSelected ? "true" : undefined,
       "data-key": `remote:${item.id}`,
     },
     image,
-    kind === "animated" ? element("span", { class: "animation-badge numeric" }, icon("film"), item.frames ? `${item.frames}f` : "Anim") : null,
+    kind === "animated" ? animationBadge(false) : null,
     element(
       "div",
       { class: "remote-tile-footer" },
       element(
         "span",
         { class: "remote-tile-label" },
-        element("span", { class: "remote-tag" }, shortKind),
-        !isAvailable ? element("span", { class: "remote-pending-dot", role: "img", "aria-label": status, title: status }) : null
+        icon(kind === "sticker" ? "sticker" : "emoji"),
+        element("span", { class: "remote-tag truncate" }, caption),
+        status ? element("span", { class: "remote-pending-dot", role: "img", "aria-label": status, title: status }) : null
       ),
       deleteButton
     )

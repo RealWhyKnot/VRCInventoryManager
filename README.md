@@ -13,7 +13,7 @@
   <a href="https://github.com/RealWhyKnot/VRCInventoryManager/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/RealWhyKnot/VRCInventoryManager/total?label=downloads&amp;style=flat&amp;labelColor=1f232a&amp;color=355663"></a>
 </p>
 
-Browse your VRChat screenshots, preview how stickers and emoji will look before uploading, and manage or delete uploads already on your account. The desktop UI renders natively with [Pageframe](https://github.com/RealWhyKnot/Pageframe).
+Find an emoji or sticker you saw in a VRChat instance, preview it and upload it to your own inventory. You can also open an image or GIF from your PC. The desktop app uses [Pageframe](https://github.com/RealWhyKnot/Pageframe).
 
 ## Install
 
@@ -24,21 +24,31 @@ Choose a **64-bit Windows** build from the [latest release](https://github.com/R
 | **Installer** | Run setup. It installs for your user account and adds a Start menu shortcut. |
 | **Portable**  | Unzip the `win-x64` archive and run `VRCInventoryManager.exe`.               |
 
-> [!TIP]
-> You can browse local files without signing in. To manage VRChat uploads, sign in through [VRCX](https://github.com/vrcx-team/VRCX). VRCInventoryManager uses the session cookies VRCX saves on your PC.
->
-> If your session expires, sign back into VRCX and click **Reconnect**.
+## Connect to VRChat
+
+You can browse and preview saved images offline. Choose a companion in the top bar and check the VRChat display name next to it. Uploading [custom emojis](https://wiki.vrchat.com/wiki/Emojis) and [stickers](https://wiki.vrchat.com/wiki/Stickers) requires VRC+.
+
+- **[VRCX](https://github.com/vrcx-team/VRCX)** uses the session VRCX saved on this PC. If it expires, sign in again in VRCX and click **Reconnect**.
+- **VRCXtra** handles inventory requests in the running app. Install both apps in their default folders, sign in to VRCXtra and leave it running. This connection requires a version of VRCXtra with inventory support.
+
+In builds that include the gallery shortcut, open **Emojis** or **Stickers** and choose **Open VRCInventoryManager**. It opens the installed copy with that client selected. If you use the portable build, start it directly and select VRCX.
+
+## Find images from an instance
+
+In VRCX or VRCXtra settings, turn on **Save Instance Emoji to File**, **Save Instance Stickers to File** or **Save Instance Prints to File**. For emojis and prints, add `--enable-sdk-log-levels` to the VRChat launch options. A player name on a saved image tells you who used it in the instance. The creator may be someone else.
 
 ## Browse and upload
 
-- Browse **photos, stickers, emoji, and prints** with the folder tree, search, or drag-and-drop.
-- **Photos** reads `picture_output_folder` from `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat\config.json` (defaults to `Pictures\VRChat`; see the [VRChat config docs](https://docs.vrchat.com/docs/configuration-file)).
-- Preview **GIFs and PNG sprite sheets** on checkerboard, dark, or light backdrops, test all 27 animation styles, and override the upload loop style.
-- Page through your **VRChat inventory**, filter stickers or emoji, check slot quota gauges, and delete old uploads.
+1. Select **Emojis**, **Stickers** or **Prints** to browse images your companion saved from instances. Search by player or file name, or pick a month. **Photos** opens your [VRChat screenshot folder](https://docs.vrchat.com/docs/configuration-file).
+2. To use another image, drop it into the window or press **Ctrl+O**. You can browse a different folder with the folder button.
+3. Choose **Emoji** or **Sticker**. GIFs and saved animated emojis open with playback controls. You can change the animation style, frame rate and loop before uploading. A sticker uses the first frame.
+4. **My inventory** shows how many emoji and sticker slots you’ve used. If a category is full, free a slot and return to your saved image. Deleting an upload leaves your local files alone.
+
+**Compare** opens a similar image from your inventory. **Back to saved image** restores your upload settings.
 
 ## Settings, updates, and logs
 
-Open **Settings** to check your folder, connection, and version, or turn off update checks. Stable builds track stable releases; beta builds include prereleases. The updater asks before installing, then runs the new setup for an installed copy (or replaces the exe for a portable copy) and relaunches the app.
+Open **Settings** to check your folder, connection, and version, or turn off update checks. Stable builds track stable releases. Beta builds include prereleases. The updater asks before installing, then runs the new setup for an installed copy (or replaces the exe for a portable copy) and relaunches the app.
 
 Settings are stored in `%APPDATA%\VRCInventoryManager\settings.json`. Logs go to `VRCInventoryManager.debug.log` next to the exe (or in the settings folder), capped at 2 MiB with one backup. Set `VRCIM_DEBUG=1` before launch for debug output.
 
