@@ -7,6 +7,8 @@ use std::{
 use regex::{Captures, Regex};
 use serde::Serialize;
 use serde_json::Value;
+mod content;
+pub use content::Companion;
 #[cfg(windows)]
 use windows_sys::{
     Win32::UI::Shell::{FOLDERID_LocalAppDataLow, FOLDERID_Pictures},
@@ -60,7 +62,18 @@ impl UserPaths {
         self.local_app_data.join("VRCInventoryManager")
     }
 
+    #[must_use]
     pub fn resolve(&self) -> KnownPaths {
+        self.resolve_for(Companion::Vrcx)
+    }
+
+    #[must_use]
+    pub fn vrcxtra_library(&self) -> PathBuf {
+        self.app_data.join("VRCXtra/library.sqlite3")
+    }
+
+    #[must_use]
+    pub fn resolve_for(&self, client: Companion) -> KnownPaths {
         let vrchat_config = self.local_low_app_data.join("VRChat/VRChat/config.json");
         let vrcx_data = self.app_data.join("VRCX");
         let vrcx_config = vrcx_data.join("VRCX.json");
@@ -71,6 +84,7 @@ impl UserPaths {
         let database = json_string(&vrcx_config, "VRCX_DatabaseLocation")
             .map(|path| self.configured_path(&path))
             .map_or_else(|| vrcx_data.join("VRCX.sqlite3"), database_path);
+        let database = content::upgraded(database);
         let primary_version = self.program_files.join("VRCX/Version");
         let version = std::iter::once(primary_version.clone())
             .chain(
@@ -84,7 +98,7 @@ impl UserPaths {
             .find(|path| path.is_file())
             .unwrap_or(primary_version);
         KnownPaths {
-            folders: KnownFolders::from_photos(photos),
+            folders: content::folders(client, photos, &database, &self.vrcxtra_library()),
             database,
             version,
             vrcx_config,
@@ -145,6 +159,54 @@ pub struct KnownPaths {
     pub version: PathBuf,
     pub vrcx_config: PathBuf,
     pub vrchat_config: PathBuf,
+}
+
+#[must_use]
+pub fn same_path(left: &Path, right: &Path) -> bool {
+    left.to_string_lossy()
+        .trim_end_matches(['/', '\\'])
+        .replace('\\', "/")
+        .eq_ignore_ascii_case(
+            &right
+                .to_string_lossy()
+                .trim_end_matches(['/', '\\'])
+                .replace('\\', "/"),
+        )
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RootKind {
+    Photos,
+    #[serde(alias = "emojis")]
+    Emoji,
+    Stickers,
+    Prints,
+    Custom,
+}
+
+impl RootKind {
+    #[must_use]
+    pub fn path(self, folders: &KnownFolders) -> Option<&Path> {
+        Some(match self {
+            Self::Photos => &folders.photos,
+            Self::Emoji => &folders.emoji,
+            Self::Stickers => &folders.stickers,
+            Self::Prints => &folders.prints,
+            Self::Custom => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn from_path(path: &Path, folders: &KnownFolders) -> Self {
+        [Self::Photos, Self::Emoji, Self::Stickers, Self::Prints]
+            .into_iter()
+            .find(|kind| {
+                kind.path(folders)
+                    .is_some_and(|known| same_path(path, known))
+            })
+            .unwrap_or(Self::Custom)
+    }
 }
 
 fn environment_path(name: &str) -> Option<PathBuf> {

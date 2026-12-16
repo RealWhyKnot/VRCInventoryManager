@@ -7,11 +7,13 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::paths::read_config_text;
+use crate::paths::{Companion, RootKind, read_config_text};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "PascalCase")]
 pub struct Settings {
+    pub client: Option<Companion>,
+    pub local_source: Option<RootKind>,
     pub local_root: String,
     pub include_subfolders: bool,
     pub update_check: bool,
@@ -23,6 +25,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            client: None,
+            local_source: None,
             local_root: String::new(),
             include_subfolders: true,
             update_check: true,
@@ -62,6 +66,8 @@ impl SettingsStore {
             && let Ok(mut fields) = serde_json::from_str::<Map<String, Value>>(&text)
         {
             for key in [
+                "Client",
+                "LocalSource",
                 "LocalRoot",
                 "IncludeSubfolders",
                 "UpdateCheck",
