@@ -8,12 +8,12 @@ use serde::Serialize;
 use vrcim_core::{
     image_pipeline::{DHASH_MAX_DISTANCE, MAX_FRAMES, dhash_bytes, dhash_distance},
     local_assets::LocalAsset,
-    vrchat_api::{ANIMATED, RemoteItem, VrchatApi},
+    vrchat_api::{ANIMATED, INVENTORY_LIMIT, RemoteItem},
 };
 
 use super::{App, AppState, read_asset};
 
-const MAX_WARM_REMOTE: usize = 36;
+pub(super) const MAX_WARM_REMOTE: usize = 2 * INVENTORY_LIMIT;
 const MAX_WARM_LOCAL: usize = 256;
 const LOCAL_HASH_BATCH: usize = 8;
 
@@ -23,6 +23,7 @@ pub(crate) struct RemoteMatchView {
     pub id: String,
     pub tag: String,
     pub name: String,
+    pub confirmed: bool,
 }
 
 pub(crate) fn local_hash_key(asset: &LocalAsset) -> String {
@@ -143,7 +144,7 @@ impl AppState {
                 .uploaded_links
                 .write()
                 .unwrap_or_else(PoisonError::into_inner);
-            let entry = links.entry(asset.id.clone()).or_default();
+            let entry = links.entry(local_hash_key(asset)).or_default();
             if !entry.iter().any(|existing| existing == remote_id) {
                 entry.push(remote_id.to_owned());
             }
@@ -231,7 +232,8 @@ impl AppState {
             .iter()
             .map(|asset| {
                 let mut matched: Vec<&RemoteItem> = Vec::new();
-                if let Some(linked) = uploaded_links.get(&asset.id) {
+                let key = local_hash_key(asset);
+                if let Some(linked) = uploaded_links.get(&key) {
                     for remote_id in linked {
                         if let Some(&item) = items_by_id.get(remote_id.as_str())
                             && !matched.iter().any(|existing| existing.id == item.id)
@@ -240,7 +242,8 @@ impl AppState {
                         }
                     }
                 }
-                if let Some(&local_hash) = local_hashes.get(&local_hash_key(asset)) {
+                let confirmed = matched.len();
+                if let Some(&local_hash) = local_hashes.get(&key) {
                     let asset_animated = asset.is_animated();
                     for &(item, remote_hash) in &hashed_remotes {
                         if tags_compatible(&item.tag, asset_animated)
@@ -251,10 +254,13 @@ impl AppState {
                         }
                     }
                 }
-                matched.sort_by(|left, right| left.id.cmp(&right.id));
+                matched[..confirmed].sort_by(|left, right| left.id.cmp(&right.id));
+                matched[confirmed..].sort_by(|left, right| left.id.cmp(&right.id));
                 matched
                     .into_iter()
-                    .map(|item| RemoteMatchView {
+                    .enumerate()
+                    .map(|(index, item)| RemoteMatchView {
+                        confirmed: index < confirmed,
                         id: item.id.clone(),
                         tag: item.tag.clone(),
                         name: item.name.clone(),
@@ -297,16 +303,12 @@ impl AppState {
     }
 
     async fn warm_hashes_once(&self) {
-        let (items, api, assets) = {
+        let (items, assets) = {
             let data = self.read();
-            (
-                Arc::clone(&data.items),
-                data.api.clone(),
-                Arc::clone(&data.assets),
-            )
+            (Arc::clone(&data.items), Arc::clone(&data.assets))
         };
         if !items.is_empty() {
-            self.warm_remote_hashes(&items, api.as_ref()).await;
+            self.warm_remote_hashes(&items).await;
             self.warm_local_hashes(&assets).await;
         }
         let has_items = !self.read().items.is_empty();
@@ -315,8 +317,11 @@ impl AppState {
         }
     }
 
-    async fn warm_remote_hashes(&self, items: &[RemoteItem], api: Option<&VrchatApi>) {
-        for item in items.iter().take(MAX_WARM_REMOTE) {
+    async fn warm_remote_hashes(&self, items: &Arc<Vec<RemoteItem>>) {
+        for (index, item) in items.iter().take(MAX_WARM_REMOTE).enumerate() {
+            if !Arc::ptr_eq(&self.read().items, items) {
+                break;
+            }
             if item.preview_url.is_empty() {
                 continue;
             }
@@ -329,29 +334,15 @@ impl AppState {
             if already_cached {
                 continue;
             }
-            let bytes = if let Some(cached) = self.remote_previews.get(&key) {
-                cached.data.clone()
-            } else if self.fixture.is_some() {
-                let Ok(bytes) = tokio::fs::read(&item.preview_url).await else {
-                    continue;
-                };
-                bytes
-            } else if let Some(api) = api {
-                let Ok(permit) = self.image_gate.acquire().await else {
-                    return;
-                };
-                let fetched = api.image(&item.preview_url).await;
-                drop(permit);
-                let Ok(bytes) = fetched else {
-                    continue;
-                };
-                bytes
-            } else {
+            let Ok(original) = self.remote_original(items, index).await else {
                 continue;
             };
             let frames = remote_sprite_frames(item);
-            let computed = tokio::task::spawn_blocking(move || dhash_bytes(&bytes, frames)).await;
-            if let Ok(Ok(Some(hash))) = computed {
+            let computed =
+                tokio::task::spawn_blocking(move || dhash_bytes(&original.data, frames)).await;
+            if let Ok(Ok(Some(hash))) = computed
+                && Arc::ptr_eq(&self.read().items, items)
+            {
                 self.record_remote_hash(key, hash);
             }
             tokio::task::yield_now().await;

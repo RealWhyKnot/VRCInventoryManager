@@ -13,7 +13,7 @@ use serde::Deserialize;
 use tempfile::TempDir;
 use vrcim_core::{
     image_pipeline::encode_png,
-    paths::KnownFolders,
+    paths::{Companion, KnownFolders},
     updater::Release,
     vrchat_api::{ANIMATED, EMOJI, RemoteItem, STICKER, User},
 };
@@ -109,9 +109,9 @@ impl Fixture {
         })
     }
 
-    pub(crate) fn auth_error(&self) -> Option<String> {
+    pub(crate) fn auth_error(&self, client: Companion) -> Option<String> {
         (self.mode == Mode::Error)
-            .then(|| "Couldn't connect to VRChat. Sign in through VRCX, then reconnect.".into())
+            .then(|| format!("Sign in to VRChat in {}, then reconnect.", client.label()))
     }
 
     pub(crate) fn release(&self) -> Option<Release> {

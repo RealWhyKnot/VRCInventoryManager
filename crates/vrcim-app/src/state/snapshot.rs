@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 use vrcim_core::{
-    paths::KnownFolders,
+    paths::{Companion, KnownFolders},
     settings::Settings,
     updater::ReleaseVersion,
     vrchat_api::{INVENTORY_LIMIT, User, counts},
@@ -41,6 +41,7 @@ impl AppState {
                 auth_error: data.auth_error.clone(),
                 user: data.user.clone(),
             },
+            client: data.client,
             vrcx_version: data.version.clone(),
             selected_root_kind: data.kind,
             local_root: data.root.clone(),
@@ -75,6 +76,7 @@ pub(crate) struct Snapshot {
     scoped_busy: ScopedBusy,
     #[serde(flatten)]
     account: Account,
+    client: Companion,
     vrcx_version: String,
     selected_root_kind: RootKind,
     local_root: PathBuf,

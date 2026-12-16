@@ -5077,11 +5077,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64",
  "image",
  "jiff",
  "mime_guess",
  "num-traits",
  "pageframe",
+ "reqwest",
  "rfd",
  "serde",
  "serde_json",

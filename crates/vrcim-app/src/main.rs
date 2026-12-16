@@ -3,6 +3,7 @@
 mod fixture;
 #[cfg(windows)]
 mod host;
+mod inventory;
 mod logging;
 mod routes;
 mod state;
@@ -16,7 +17,10 @@ use std::{
 use anyhow::{Context, Result, bail};
 use fixture::Mode;
 use tokio::net::TcpListener;
-use vrcim_core::{log::report_diagnostic, paths::UserPaths};
+use vrcim_core::{
+    log::report_diagnostic,
+    paths::{Companion, UserPaths},
+};
 
 pub(crate) const VERSION: &str = env!("VRCIM_VERSION");
 
@@ -25,6 +29,7 @@ struct Options {
     serve_only: bool,
     port: u16,
     fixture: Option<Mode>,
+    client: Option<Companion>,
 }
 
 impl Options {
@@ -34,6 +39,14 @@ impl Options {
         while let Some(arg) = arguments.next() {
             match arg.as_str() {
                 "--serve-only" => options.serve_only = true,
+                "--client" => {
+                    anyhow::ensure!(options.client.is_none(), "Choose one companion app.");
+                    options.client = Some(match arguments.next().as_deref() {
+                        Some("vrcx") => Companion::Vrcx,
+                        Some("vrcxtra") => Companion::Vrcxtra,
+                        _ => bail!("Choose vrcx or vrcxtra after --client."),
+                    });
+                }
                 "--port" => {
                     options.port = arguments
                         .next()
@@ -90,7 +103,11 @@ fn run() -> Result<()> {
         .build()?;
     let executable = std::env::current_exe()?;
     tracing::info!("VRCInventoryManager {VERSION} started.");
-    let app = state::AppState::new(options.fixture, executable)?;
+    let app = if let Some(client) = options.client {
+        state::AppState::with_client(options.fixture, executable, Some(client))?
+    } else {
+        state::AppState::new(options.fixture, executable)?
+    };
     let listener = runtime.block_on(TcpListener::bind(SocketAddr::from((
         Ipv4Addr::LOCALHOST,
         options.port,
