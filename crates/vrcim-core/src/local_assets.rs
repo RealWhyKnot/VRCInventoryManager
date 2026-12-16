@@ -89,6 +89,59 @@ fn pattern(regex: &str) -> Regex {
     Regex::new(regex).expect("the sprite sheet pattern is valid")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedKind {
+    Emoji,
+    Sticker,
+    Print,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct InstanceImage {
+    pub player: Option<String>,
+    pub date: Option<String>,
+    pub kind: SavedKind,
+}
+
+impl InstanceImage {
+    fn parse(name: &str) -> Option<(Self, &str)> {
+        static SAVED: LazyLock<Regex> = LazyLock::new(|| {
+            pattern(concat!(
+                r"(?i)^(.*?)_(?:(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(?:\.\d+)?)_)?",
+                r"(inv(?:item)?|prnt|print)_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+                r"(_[a-z]+animationStyle(?:_\d+frames_\d+fps_(?:linear|pingpong)loopStyle)?)?\.png$"
+            ))
+        });
+        let captures = SAVED.captures(name)?;
+        let is_inventory = captures
+            .get(3)?
+            .as_str()
+            .to_ascii_lowercase()
+            .starts_with("inv");
+        let suffix = captures.get(4);
+        let kind = match (is_inventory, captures.get(2), suffix) {
+            (true, None, Some(_)) => SavedKind::Emoji,
+            (true, Some(_), None) => SavedKind::Sticker,
+            (false, Some(_), None) => SavedKind::Print,
+            _ => return None,
+        };
+        let player = captures
+            .get(1)
+            .map(|name| name.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned);
+        let date = captures
+            .get(2)
+            .and_then(|value| value.as_str().get(..10))
+            .map(str::to_owned);
+        Some((
+            Self { player, date, kind },
+            suffix.map_or("", |part| part.as_str()),
+        ))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct LocalAsset {
     pub id: String,
@@ -101,9 +154,28 @@ pub struct LocalAsset {
     pub modified_ms: i64,
     pub dimensions: Option<(u32, u32)>,
     pub metadata: Metadata,
+    pub instance: Option<InstanceImage>,
+}
+
+fn modified_ms(file: &fs::Metadata) -> i64 {
+    file.modified()
+        .ok()
+        .map_or(0, |modified| match modified.duration_since(UNIX_EPOCH) {
+            Ok(duration) => i64::try_from(duration.as_millis()).unwrap_or(i64::MAX),
+            Err(err) => -i64::try_from(err.duration().as_millis()).unwrap_or(i64::MAX),
+        })
 }
 
 impl LocalAsset {
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        fs::metadata(&self.path).is_ok_and(|file| {
+            file.is_file()
+                && file.len() == self.size_bytes
+                && modified_ms(&file) == self.modified_ms
+        })
+    }
+
     #[must_use]
     pub fn read(path: &Path, root: &Path) -> Option<Self> {
         let path = std::path::absolute(path).ok()?;
@@ -129,28 +201,26 @@ impl LocalAsset {
             || "Unfiled".into(),
             |name| name.to_string_lossy().into_owned(),
         );
-        let modified_ms =
-            file.modified()
-                .ok()
-                .map_or(0, |modified| match modified.duration_since(UNIX_EPOCH) {
-                    Ok(duration) => i64::try_from(duration.as_millis()).unwrap_or(i64::MAX),
-                    Err(err) => -i64::try_from(err.duration().as_millis()).unwrap_or(i64::MAX),
-                });
         let dimensions = ImageReader::open(&path)
             .ok()
             .and_then(|reader| reader.with_guessed_format().ok())
             .and_then(|reader| reader.into_dimensions().ok());
         let id = hex::encode(Sha256::digest(path.to_string_lossy().as_bytes()));
+        let (instance, settings) = InstanceImage::parse(&name)
+            .map_or((None, name.as_str()), |(image, suffix)| {
+                (Some(image), suffix)
+            });
         Some(Self {
             id,
-            metadata: Metadata::from_name(&name),
+            metadata: Metadata::from_name(settings),
+            instance,
             name,
             path,
             relative_dir,
             bucket,
             ext,
             size_bytes: file.len(),
-            modified_ms,
+            modified_ms: modified_ms(&file),
             dimensions,
         })
     }
@@ -187,26 +257,44 @@ impl LocalAsset {
 
     #[must_use]
     pub fn matches(&self, folder: &str, query: &str, include_subfolders: bool) -> bool {
-        let folder = normalize_folder(folder);
-        if !folder.is_empty() {
-            let relative = normalize_folder(&self.relative_dir);
-            let in_folder = relative == folder
-                || (include_subfolders
+        Search::new(folder, query, include_subfolders).matches(self)
+    }
+}
+
+pub struct Search {
+    folder: String,
+    terms: Vec<String>,
+    include_subfolders: bool,
+}
+
+impl Search {
+    #[must_use]
+    pub fn new(folder: &str, query: &str, include_subfolders: bool) -> Self {
+        Self {
+            folder: normalize_folder(folder),
+            terms: query.split_whitespace().map(str::to_lowercase).collect(),
+            include_subfolders,
+        }
+    }
+
+    #[must_use]
+    pub fn matches(&self, asset: &LocalAsset) -> bool {
+        if !self.folder.is_empty() || !self.include_subfolders {
+            let relative = normalize_folder(&asset.relative_dir);
+            if relative != self.folder
+                && !(self.include_subfolders
                     && relative
-                        .strip_prefix(&folder)
-                        .is_some_and(|suffix| suffix.starts_with('/')));
-            if !in_folder {
+                        .strip_prefix(&self.folder)
+                        .is_some_and(|suffix| suffix.starts_with('/')))
+            {
                 return false;
             }
         }
-        let query = query.trim().to_lowercase();
-        query.is_empty()
-            || self.name.to_lowercase().contains(&query)
-            || self
-                .path
-                .parent()
-                .is_some_and(|dir| dir.to_string_lossy().to_lowercase().contains(&query))
-            || self.relative_dir.to_lowercase().contains(&query)
+        if self.terms.is_empty() {
+            return true;
+        }
+        let path = asset.path.to_string_lossy().to_lowercase();
+        self.terms.iter().all(|term| path.contains(term))
     }
 }
 

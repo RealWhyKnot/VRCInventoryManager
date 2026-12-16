@@ -22,7 +22,7 @@ pub const EMOJI: &str = "emoji";
 pub const ANIMATED: &str = "emojianimated";
 pub const TAGS: [&str; 3] = [STICKER, EMOJI, ANIMATED];
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct User {
     pub id: String,
@@ -188,7 +188,14 @@ impl UploadPayload {
         let (tag, png, frames, fps, loop_style) = match kind {
             UploadKind::Sticker => (
                 STICKER,
-                image_pipeline::png_payload(&asset.path, false)?,
+                if let Some(frames) = asset.metadata.frames.filter(|_| asset.is_sprite_sheet()) {
+                    let sheet = image::ImageReader::open(&asset.path)?
+                        .with_guessed_format()?
+                        .decode()?;
+                    image_pipeline::frame_png(&sheet, frames, 0, image_pipeline::MAX_SIDE)?
+                } else {
+                    image_pipeline::png_payload(&asset.path, false)?
+                },
                 None,
                 None,
                 None,
