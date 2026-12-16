@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+---
+
+## v2026.12.16.0 - 2026-12-16
+
 ### Added
 
 - Preview and upload saved emojis (f0b26f7)
