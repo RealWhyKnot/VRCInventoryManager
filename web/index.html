@@ -18,6 +18,10 @@
       </div>
       <div class="topbar-tools">
         <div id="connection" class="connection"></div>
+        <select id="client" class="client-select" aria-label="VRChat companion" title="Use this app’s VRChat account and saved images" disabled>
+          <option value="vrcx">VRCX</option>
+          <option value="vrcxtra">VRCXtra</option>
+        </select>
         <div id="studio-actions" class="control-row"></div>
       </div>
       <div id="progress" class="progress" hidden></div>
@@ -26,40 +30,38 @@
       <section class="pane local-pane" id="local-pane" aria-labelledby="local-title">
         <header class="pane-head">
           <div class="pane-title">
-            <h2 id="local-title">Local files</h2>
+            <h2 id="local-title">Saved images</h2>
             <span id="local-count" class="pane-count numeric"></span>
           </div>
           <div id="local-tools" class="control-row local-tools"></div>
         </header>
         <div class="local-controls">
+          <div id="sources" class="segmented sources" role="group" aria-label="Image folder"></div>
           <div class="search-row">
             <div class="search-box">
               <span id="search-icon" class="search-icon"></span>
-              <input id="asset-search" type="search" placeholder="Search files…" aria-label="Search files" maxlength="160" spellcheck="false" />
+              <input
+                id="asset-search"
+                type="search"
+                placeholder="Player or file"
+                aria-label="Search by player or file name"
+                title="Search by player or file name (Ctrl+F)"
+                maxlength="160"
+                spellcheck="false"
+              />
               <span id="clear-search" class="search-clear-wrap" hidden></span>
             </div>
+            <select id="animation-filter" class="animation-filter" aria-label="Filter images">
+              <option value="all">All images</option>
+              <option value="animated">Animated</option>
+              <option value="still">Still</option>
+            </select>
           </div>
-          <div id="sources" class="segmented sources" role="group" aria-label="Local source"></div>
         </div>
         <div id="folders" class="folders" hidden>
-          <div id="folders-head" class="folders-head">
-            <button
-              id="folders-toggle"
-              type="button"
-              class="button folders-toggle"
-              title="Folders"
-              aria-label="Folders"
-              aria-controls="folder-list"
-              aria-expanded="true"
-              data-key="toggle-folders"
-            ></button>
-            <label class="switch-label" title="Include nested folders">
-              <input id="subfolders" type="checkbox" role="switch" />
-              <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-              <span>Subfolders</span>
-            </label>
-          </div>
-          <ul id="folder-list" class="folder-list" hidden></ul>
+          <div id="folder-tools" class="control-row"></div>
+          <select id="folder" class="folder-select" aria-label="Saved image folder"></select>
+          <div id="subfolder-toggle" class="segmented"></div>
         </div>
         <div class="pane-scroll local-scroll" id="local-scroll">
           <div class="collection" id="local-collection"></div>
@@ -90,11 +92,11 @@
       <section class="pane remote-pane" aria-labelledby="remote-title">
         <header class="pane-head">
           <div class="pane-title">
-            <h2 id="remote-title">VRChat inventory</h2>
+            <h2 id="remote-title">My inventory</h2>
           </div>
           <div id="remote-tools" class="control-row"></div>
         </header>
-        <div class="remote-controls">
+        <div id="remote-controls" class="remote-controls">
           <div id="remote-filters" class="segmented remote-filters" role="group" aria-label="Inventory filter"></div>
         </div>
         <div class="pane-scroll remote-scroll" id="remote-scroll">

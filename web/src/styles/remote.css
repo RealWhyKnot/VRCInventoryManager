@@ -2,19 +2,23 @@
   display: flex;
   flex: none;
   padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--color-border-subtle);
 }
 
 .remote-filters {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1.08fr) minmax(0, 0.92fr);
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
   inline-size: 100%;
 }
 
 .remote-filters .button {
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: var(--space-1);
-  padding-inline: var(--space-2) var(--space-1);
+  padding-inline: var(--space-2) 10px;
+}
+
+.remote-filters .button:first-child {
+  justify-content: center;
+  padding-inline: var(--space-1);
 }
 
 .filter-count {
@@ -36,54 +40,10 @@
   color: var(--color-danger-text);
 }
 
-.remote-scroll {
-  padding: var(--space-3);
-}
-
-.remote-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-}
-
-.remote-tile {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  text-align: start;
-  cursor: pointer;
-  user-select: none;
-  transition:
-    background-color 120ms ease-out,
-    border-color 120ms ease-out;
-}
-
-.remote-tile[aria-current="true"] {
-  border-color: var(--color-accent);
-  background: var(--color-accent-subtle);
-}
-
-.remote-tile:active {
-  background: var(--color-surface-active);
-}
-
-.remote-thumbnail {
-  inline-size: 100%;
-  aspect-ratio: 1;
-}
-
 .remote-tile-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
+  justify-content: center;
   min-inline-size: 0;
 }
 
@@ -94,14 +54,9 @@
   min-inline-size: 0;
 }
 
-.remote-tag {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-
-.tag-animated {
-  color: var(--color-warning-text);
+.remote-tile-label .icon {
+  inline-size: 14px;
+  block-size: 14px;
 }
 
 .remote-pending-dot {
@@ -114,9 +69,18 @@
 }
 
 .remote-delete {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-danger-text);
+  position: absolute;
+  inset: var(--space-2) auto auto var(--space-2);
+  border-color: var(--color-image-rim);
+  background: var(--color-background-sunken);
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .remote-tile:not(:hover, :focus-within) .remote-delete {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .remote-delete:is(:disabled, [aria-disabled="true"]) {

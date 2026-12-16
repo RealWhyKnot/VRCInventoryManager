@@ -1,16 +1,16 @@
 import { nonEmpty } from "./format";
-import { logFailure, api, type RemoteMatch } from "./api";
+import { logFailure, api, type Companion } from "./api";
 import { isRecord } from "./api-schema";
 import { byId, element, setContents } from "./dom";
-import { findFolder, normalizedPath } from "./library";
+import { companionLabel } from "./library";
 import type { Workbench } from "./workbench";
-import { type Operation, pageSize, storageKey, settingsDialog, deleteDialog, updateDialog, errorText } from "./workbench-shared";
+import { type Operation, storageKey, settingsDialog, deleteDialog, updateDialog, errorText } from "./workbench-shared";
 
 type BusyLane = "local" | "remote" | "update" | "settings";
 
 function laneOf(kind: Operation): BusyLane {
   if (kind === "local" || kind === "browse") return "local";
-  if (kind === "remote" || kind === "upload" || kind === "delete" || kind === "reconnect") return "remote";
+  if (kind === "client" || kind === "remote" || kind === "upload" || kind === "delete" || kind === "reconnect") return "remote";
   if (kind === "update") return "update";
   return "settings";
 }
@@ -28,8 +28,16 @@ function isLaneBusy(board: Workbench, lane: BusyLane): boolean {
   }
 }
 
-function matchesKey(matches: readonly RemoteMatch[]): string {
-  return matches.map((match) => `${match.id}:${match.tag}`).join("|");
+export function selectClient(this: Workbench, client: Companion): void {
+  if (this.client === client || this.hasAnyBusy) {
+    this.renderChrome();
+    return;
+  }
+  void this.operate("client", `Connecting through ${companionLabel(client)}…`, async () => {
+    await api.selectClient(client);
+    await this.loadState();
+    await Promise.all([this.loadRemote(), this.loadLocal()]);
+  }).catch(() => logFailure("Couldn’t switch VRChat companion"));
 }
 
 export async function start(this: Workbench): Promise<void> {
@@ -59,6 +67,14 @@ export async function loadState(this: Workbench): Promise<void> {
     const next = await api.state();
     if (request !== this.stateRequest) return;
     const old = this.state;
+    const hasChangedAccount = old && (old.client !== next.client || old.user?.id !== next.user?.id);
+    if (hasChangedAccount) {
+      this.remoteRequest++;
+      this.inventory = null;
+      this.remoteError = "";
+      if (this.selected?.source === "remote") this.restoreSaved();
+      if (deleteDialog.open) deleteDialog.close();
+    }
     this.state = next;
     this.rootKind = next.selectedRootKind;
     this.shouldIncludeSubfolders = next.includeSubfolders;
@@ -70,63 +86,20 @@ export async function loadState(this: Workbench): Promise<void> {
     const hasKindChanged = old?.selectedRootKind !== next.selectedRootKind;
     if (hasRootChanged || hasKindChanged) {
       this.folder = old?.selectedRootKind === next.selectedRootKind ? "" : (this.prefs.folders[this.rootKind] ?? "");
-      this.visibleLimit = pageSize;
-      this.openFolders.clear();
+      this.localRequest++;
+      this.isLoadingLocal = false;
+      this.localLoad = null;
+      this.library = null;
+      this.savedSelection = null;
+      this.isFirstLibrary = true;
+      this.animation = "all";
       if (this.selected?.source === "local") this.select(null);
     }
-    this.renderChrome();
-    this.renderLocalTools();
-    this.renderRemoteTools();
-    this.renderInspector();
-    if (settingsDialog.open) this.renderSettings();
+    this.refreshControls();
     this.offerUpdate();
   } catch (error) {
     if (request === this.stateRequest && !this.state) this.toast(errorText(error), "error");
   }
-}
-
-export async function loadLocal(this: Workbench, isResetScroll = false): Promise<void> {
-  const request = ++this.localRequest;
-  try {
-    const library = await api.library(this.folder, this.query, this.shouldIncludeSubfolders);
-    if (request !== this.localRequest) return;
-    if (this.folder && !findFolder(library.folders, this.folder)) {
-      this.folder = "";
-      this.prefs.folders[this.rootKind] = "";
-      this.openFolders.clear();
-      this.persist();
-      await this.loadLocal(isResetScroll);
-      return;
-    }
-    this.library = library;
-    this.localError = "";
-    if (this.importedPaths.length) {
-      const byPath = new Map(library.assets.map((asset) => [normalizedPath(asset.path), asset]));
-      const item = this.importedPaths.map((path) => byPath.get(path)).find(Boolean) ?? library.assets[0];
-      this.importedPaths = [];
-      if (item) this.select({ source: "local", asset: item });
-    }
-    const first = library.assets[0];
-    if (this.isFirstLibrary && first) {
-      if (!this.selected) this.select({ source: "local", asset: first });
-      this.isFirstLibrary = false;
-    }
-    if (this.selected?.source === "local") {
-      const current = this.selected.asset;
-      const latest = library.assets.find((asset) => asset.id === current.id);
-      if (latest && latest.modifiedMs !== current.modifiedMs) {
-        this.select({ source: "local", asset: latest });
-      } else if (latest && matchesKey(latest.remoteMatches) !== matchesKey(current.remoteMatches)) {
-        this.selected = { source: "local", asset: latest };
-        this.renderInspector();
-      }
-    }
-  } catch (error) {
-    if (request !== this.localRequest) return;
-    this.localError = errorText(error);
-  }
-  this.renderLocal();
-  if (isResetScroll) byId("local-scroll").scrollTop = 0;
 }
 
 export async function loadRemote(this: Workbench): Promise<void> {
@@ -134,9 +107,17 @@ export async function loadRemote(this: Workbench): Promise<void> {
   try {
     const inventory = await api.inventory();
     if (request !== this.remoteRequest) return;
+    if (this.state && (inventory.client !== this.client || inventory.userId !== (this.state.user?.id ?? null))) {
+      await this.loadState();
+      if (inventory.client !== this.client || inventory.userId !== (this.state.user?.id ?? null) || this.inventory) return;
+    }
     this.inventory = inventory;
     this.remoteError = "";
-    if (this.selected?.source === "remote" && !inventory.items.some((item) => item.id === this.selectedId)) this.select(null);
+    if (this.selected?.source === "remote") {
+      const latest = inventory.items.find((item) => item.id === this.selectedId);
+      if (!latest) this.restoreSaved();
+      else if (JSON.stringify(latest) !== JSON.stringify(this.selected.asset)) this.select({ source: "remote", asset: latest });
+    }
   } catch (error) {
     if (request !== this.remoteRequest) return;
     this.remoteError = errorText(error);
@@ -202,12 +183,13 @@ export function queueEvent(this: Workbench, kind: string): void {
 
 export async function syncEvent(this: Workbench, kinds: Set<string>): Promise<void> {
   const oldRoot = this.state?.localRoot;
-  const wasConnected = this.isConnected;
+  const oldClient = this.client;
+  const oldUser = this.state?.user?.id;
   await this.loadState();
   const isBoth = kinds.has("ready");
   const requests: Promise<void>[] = [];
   if (isBoth || kinds.has("local") || oldRoot !== this.state?.localRoot) requests.push(this.loadLocal());
-  if (isBoth || kinds.has("remote") || wasConnected !== this.isConnected) requests.push(this.loadRemote());
+  if (isBoth || kinds.has("remote") || oldClient !== this.client || oldUser !== this.state?.user?.id) requests.push(this.loadRemote());
   await Promise.all(requests);
 }
 
@@ -226,6 +208,10 @@ export async function operate(this: Workbench, kind: Operation, busyLabel: strin
     await run();
   } catch (error) {
     const message = errorText(error);
+    if (laneOf(kind) === "remote") {
+      await this.loadState();
+      await this.loadRemote();
+    }
     if (deleteDialog.open || settingsDialog.open || updateDialog.open) this.operationError = message;
     else this.toast(message, "error");
   } finally {
@@ -247,7 +233,9 @@ export function working(this: Workbench, kind: Operation, fallback: string): str
 export function refreshControls(this: Workbench): void {
   this.renderChrome();
   this.renderLocalTools();
-  this.renderRemoteTools();
+  if (!this.library?.assets.length || this.localError) this.renderLocalCollection();
+  if (!this.inventory?.items.length || this.remoteError) this.renderRemote();
+  else this.renderRemoteTools();
   this.renderInspector();
   if (settingsDialog.open) this.renderSettings();
   if (deleteDialog.open) this.renderDelete();
@@ -257,10 +245,15 @@ export function refreshControls(this: Workbench): void {
 export function renderChrome(this: Workbench): void {
   const isLoaded = this.state !== null || this.inventory !== null;
   const displayName = nonEmpty(this.state?.user?.displayName) ?? "Connected";
-  const offlineTitle = this.state?.authError ?? this.inventory?.authError ?? "Not connected to VRChat. Open VRCX and click Reconnect.";
-  const statusClass = this.isConnected ? "connection-status connection-online" : isLoaded ? "connection-status connection-offline" : "connection-status";
-  const statusLabel = this.isConnected ? displayName : isLoaded ? "VRCX disconnected" : "Connecting…";
-  const statusTitle = this.isConnected ? "Signed in through VRCX" : isLoaded ? offlineTitle : "Connecting through VRCX…";
+  const client = byId("client", HTMLSelectElement);
+  const isSwitching = this.activeOps.has("client");
+  if (!isSwitching) client.value = this.client;
+  client.disabled = !isLoaded || this.hasAnyBusy;
+  const offlineTitle = this.state?.authError ?? this.inventory?.authError ?? `Sign in to ${this.clientName} and reconnect.`;
+  const isConnecting = !isLoaded || isSwitching || (!this.isConnected && this.isRemoteBusy);
+  const statusClass = isConnecting ? "connection-status" : this.isConnected ? "connection-status connection-online" : "connection-status connection-offline";
+  const statusLabel = isConnecting ? "Connecting…" : this.isConnected ? displayName : "Disconnected";
+  const statusTitle = isConnecting ? statusLabel : this.isConnected ? `Signed in through ${this.clientName}` : offlineTitle;
   setContents(
     byId("connection"),
     element(
@@ -271,11 +264,15 @@ export function renderChrome(this: Workbench): void {
     )
   );
   const reconnectLabel = this.working("reconnect", "Reconnect");
+  this.reconnectButton.hidden = isConnecting && !this.activeOps.has("reconnect");
   this.reconnectButton.disabled = this.isRemoteBusy;
+  this.reconnectButton.classList.toggle("icon-button", this.isConnected);
+  this.reconnectButton.classList.toggle("ghost-button", this.isConnected);
   this.reconnectButton.classList.toggle("primary-button", isLoaded && !this.isConnected);
   this.reconnectButton.title = reconnectLabel;
   this.reconnectButton.setAttribute("aria-label", reconnectLabel);
-  const reconnectText = this.reconnectButton.querySelector(".button-label");
+  const reconnectText = this.reconnectButton.querySelector<HTMLElement>(".button-label");
+  if (reconnectText) reconnectText.hidden = this.isConnected;
   if (reconnectText && reconnectText.textContent !== reconnectLabel) reconnectText.textContent = reconnectLabel;
   this.renderProgress();
 }

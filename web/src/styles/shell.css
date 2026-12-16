@@ -64,6 +64,33 @@ button {
   cursor: pointer;
 }
 
+select,
+.fps-input {
+  block-size: var(--control-height);
+  min-inline-size: 0;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-background-sunken);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+select:disabled,
+.fps-input:disabled {
+  border-color: var(--color-border-subtle);
+  color: var(--color-text-quiet);
+}
+
+.client-select {
+  min-inline-size: 116px;
+  background: var(--color-surface-raised);
+}
+
+.animation-filter {
+  font-size: var(--text-xs);
+}
+
 button:is(:disabled, [aria-disabled="true"]),
 select:disabled,
 input:is(:disabled, [aria-disabled="true"]) {
@@ -204,6 +231,10 @@ input:is(:disabled, [aria-disabled="true"]) {
   background: var(--color-accent-fill);
   color: var(--color-on-accent);
   font-weight: var(--weight-semibold);
+}
+
+.topbar-tools .primary-button {
+  min-inline-size: 128px;
 }
 
 .primary-button:active:not(:disabled, [aria-disabled="true"]) {
@@ -349,8 +380,10 @@ input:is(:disabled, [aria-disabled="true"]) {
 }
 
 .workbench {
+  --saved-width: clamp(312px, calc(37.5vw - 72px), 408px);
+
   display: grid;
-  grid-template-columns: clamp(284px, 28vw, 420px) minmax(0, 1fr) clamp(276px, 27vw, 390px);
+  grid-template-columns: var(--saved-width) minmax(0, 1fr) clamp(288px, 27vw, 460px);
   min-block-size: 0;
   min-inline-size: 0;
 }
@@ -377,7 +410,6 @@ input:is(:disabled, [aria-disabled="true"]) {
   gap: var(--space-2);
   block-size: var(--pane-header-height);
   padding-inline: var(--space-3);
-  border-block-end: 1px solid var(--color-border-subtle);
 }
 
 .pane-title {

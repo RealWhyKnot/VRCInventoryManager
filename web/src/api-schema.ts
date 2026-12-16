@@ -1,4 +1,17 @@
-import type { Counts, Folder, LocalAsset, LocalLibrary, RemoteInventory, RemoteItem, RemoteMatch, RootKind, SpriteSheet, State, UpdateOffer } from "./api";
+import type {
+  Companion,
+  Counts,
+  Folder,
+  LocalAsset,
+  LocalLibrary,
+  RemoteInventory,
+  RemoteItem,
+  RemoteMatch,
+  RootKind,
+  SpriteSheet,
+  State,
+  UpdateOffer,
+} from "./api";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -24,6 +37,14 @@ function isArray<Item>(value: unknown, check: (item: unknown) => item is Item): 
   return Array.isArray(value) && value.every(check);
 }
 
+export function isCompanion(value: unknown): value is Companion {
+  return value === "vrcx" || value === "vrcxtra";
+}
+
+export function isImportResult(value: unknown): value is { importedId: string | null; importedFolder: string | null } {
+  return isRecord(value) && isNullableString(value["importedId"]) && isNullableString(value["importedFolder"]);
+}
+
 export function isRootKind(value: unknown): value is RootKind {
   return value === "emoji" || value === "stickers" || value === "prints" || value === "photos" || value === "custom";
 }
@@ -44,6 +65,7 @@ export function isState(value: unknown): value is State {
   const offer = value["updateOffer"];
   return (
     isString(value["version"]) &&
+    isCompanion(value["client"]) &&
     typeof value["isInstalled"] === "boolean" &&
     typeof value["busy"] === "boolean" &&
     isNullableString(value["busyMessage"]) &&
@@ -84,13 +106,24 @@ function isFolder(value: unknown): value is Folder {
 }
 
 function isRemoteMatch(value: unknown): value is RemoteMatch {
-  return isRecord(value) && isString(value["id"]) && isString(value["tag"]) && isString(value["name"]);
+  return isRecord(value) && isString(value["id"]) && isString(value["tag"]) && isString(value["name"]) && typeof value["confirmed"] === "boolean";
+}
+
+function isInstance(value: unknown): value is LocalAsset["instance"] {
+  return (
+    value === null ||
+    (isRecord(value) &&
+      isNullableString(value["player"]) &&
+      isNullableString(value["date"]) &&
+      (value["kind"] === "emoji" || value["kind"] === "sticker" || value["kind"] === "print"))
+  );
 }
 
 function isLocalAsset(value: unknown): value is LocalAsset {
   return (
     isRecord(value) &&
     ["id", "name", "path", "relativeDir", "bucket", "ext", "sizeText", "thumbUrl", "previewUrl"].every((key) => isString(value[key])) &&
+    isInstance(value["instance"]) &&
     isNumber(value["sizeBytes"]) &&
     isNumber(value["modifiedMs"]) &&
     ["width", "height", "frames", "fps"].every((key) => isNullableNumber(value[key])) &&
@@ -100,11 +133,16 @@ function isLocalAsset(value: unknown): value is LocalAsset {
   );
 }
 
-export function isLocalLibrary(value: unknown): value is LocalLibrary {
+export function isLocalLibrary(value: unknown): value is LocalLibrary & { offscreen: LocalAsset | null } {
   return (
     isRecord(value) &&
     isNullableString(value["root"]) &&
     isNumber(value["totalCount"]) &&
+    isNumber(value["matchedCount"]) &&
+    isNumber(value["start"]) &&
+    isNullableString(value["previousCursor"]) &&
+    isNullableString(value["nextCursor"]) &&
+    (value["offscreen"] === null || isLocalAsset(value["offscreen"])) &&
     isArray(value["folders"], isFolder) &&
     isArray(value["assets"], isLocalAsset)
   );
@@ -125,6 +163,9 @@ export function isRemoteInventory(value: unknown): value is RemoteInventory {
     isRecord(value) &&
     typeof value["connected"] === "boolean" &&
     isNullableString(value["authError"]) &&
+    isNullableString(value["userId"]) &&
+    value["connected"] === Boolean(value["userId"]) &&
+    isCompanion(value["client"]) &&
     ["stickersCount", "stickersMax", "emojisCount", "emojisMax"].every((key) => isNumber(value[key])) &&
     isArray(value["items"], isRemoteItem)
   );

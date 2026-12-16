@@ -1,6 +1,6 @@
 # VRCInventoryManager
 
-VRChat creators use VRCInventoryManager daily to manage their 18 Sticker slots and 18 Emoji slots alongside their local VRChat image folders, using VRCX quietly as the zero-login authentication bridge.
+VRChat players use VRCInventoryManager to find images saved from instances and manage their own custom emojis and stickers. Animated and still emojis share the same 18 slots. Stickers have 18 separate slots.
 
 ## Direction
 
@@ -61,32 +61,53 @@ All visual tokens live in [tokens.css](web/src/styles/tokens.css) under `:root`.
 | Transparency checkerboard         | `--color-checker-a`, `--color-checker-b` | `#15181e`, `#1d2129`     |
 | Light preview backdrop            | `--color-preview-light`                  | `#e4e7ec`                |
 
-| Scale                     | Values                                                          |
-| ------------------------- | --------------------------------------------------------------- |
-| Body and headings         | `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`   |
-| Tabular numbers and paths | `"Cascadia Mono", "Consolas", monospace`                        |
-| Type sizes (5 max)        | `12, 13, 14, 16, 18 px` (`0.75, 0.8125, 0.875, 1, 1.125 rem`)   |
-| Weights (2 max)           | `400` regular, `600` semibold                                   |
-| Spacing steps             | `4, 8, 12, 16, 24, 32, 48 px`                                   |
-| Control height            | `32 px` across buttons, icon buttons, selects, inputs, and tabs |
-| Bar heights               | Top bar `44 px`, pane headers `40 px`                           |
-| Corner radii              | `4 px` controls, `6 px` tiles, `8 px` dialogs and toasts        |
+| Scale                     | Values                                                        |
+| ------------------------- | ------------------------------------------------------------- |
+| Body and headings         | `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif` |
+| Tabular numbers and paths | `"Cascadia Mono", "Consolas", monospace`                      |
+| Type sizes (5 max)        | `12, 13, 14, 16, 18 px` (`0.75, 0.8125, 0.875, 1, 1.125 rem`) |
+| Weights (2 max)           | `400` regular, `600` semibold                                 |
+| Spacing steps             | `4, 8, 12, 16, 24, 32, 48 px`                                 |
+| Control height            | `32 px` for regular controls, `36 px` for upload actions      |
+| Bar heights               | Top bar `44 px`, pane headers `40 px`                         |
+| Corner radii              | `4 px` controls, `6 px` tiles, `8 px` dialogs and toasts      |
 
 Icons are a single 16 px stroke SVG set (`1.65 px` stroke width). The top-bar app mark uses `favicon.png` (24 × 24 px).
 
 ## Screens and regions
 
-1. **Top bar (44 px)**: Simple two-side flex bar with `favicon.png` and `VRCInventoryManager` on the left, and quiet VRCX account status (green dot + display name with `"Signed in through VRCX"` tooltip, or amber dot + `VRCX disconnected`), a single `Reconnect` button (primary teal when disconnected, secondary when connected), and a 32 × 32 `Settings` icon button on the right. A 2 px teal progress hairline runs along the bottom edge during local, remote, or update work.
-2. **Local files pane (left)**: 40 px header with tabular file count and three 32 × 32 ghost icon buttons (`Browse folder`, `Open in Explorer` showing the active folder path in its tooltip, and `Refresh local files`). Two compact control rows below: a full-width search field (`Search files…`) over uniform 5-column segmented source tabs (`Emoji`, `Stickers`, `Prints`, `Photos`, `Custom`). Bounded folder tree (`max-block-size: 144 px`, auto-hidden when a root has no subfolders, pairing the `Folders` toggle with the `Subfolders` switch in its header and showing the custom folder basename when `Custom` is selected). Auto-loading file grid (`96` items per scroll step) with top-left emerald check badges on files perceptually matched to VRChat inventory and top-right amber badges on animated files. Local controls disable only during local scans/browsing.
-3. **Preview and inspector pane (center)**: 40 px header showing the selected file name, subtle source label (`Local`, `VRChat`, `Dropped`), `Checker` / `Dark` / `Light` backdrop toggle, and `Reveal in Explorer` icon button for local files. Full-bleed preview surface with 12 px padding, zero overlays, and a centered dashed drop frame when empty. Contextual animation transport bar (Play/Pause, Previous/Next frame, scrubbable range slider, tabular `X / N · Y fps` readout, `Linear` / `Ping-pong` toggle) rendered only for animated items. Inspector shows wrapped discrete metadata facts, an inline emerald `"Already on VRChat"` bar with `"View in inventory"` jump when the selected local file matches remote inventory, and purpose-built upload controls: still images pair standalone `Upload sticker` beside a separated `Emoji effect` + `Upload emoji` group; animated files show aligned `Emoji effect`, `Loop`, and live-previewed `FPS` fields over `Upload animated` and `Upload sticker` (first frame). Remote items show metadata and `Delete from VRChat`. When no file is selected, a compact idle bar keeps keyboard shortcuts and `Choose folder` visible.
-4. **VRChat inventory pane (right)**: 40 px header with `VRChat inventory` and `Refresh`. Segmented filter tabs with live tabular slot quotas (`All 14`, `Stickers 7/18`, `Emojis 7/18`) tinted warning amber at 15+/18 and danger coral at 18/18. Visual square-thumbnail gallery grid (`2` columns below 1320 px, `3` columns at 1320 px and above) with 2D arrow-key navigation, top-right amber badge on animated emojis, compact type label plus optional pending status dot, full metadata tooltip, and a 32 × 32 ghost delete button that opens confirmation without clearing the selected local file. Disconnected state shows a centered empty state directing the user to VRCX and `Reconnect`.
-5. **Dialogs**: Native modal `<dialog>` elements floating over a dimmed `::backdrop` scrim without hiding the underlying preview, restoring focus natively on close.
-   - **Settings**: Active local folder with `Browse…` (scoped to `localBusy`) and `Open folder`, VRCX version, VRChat account, app version, immediate `Check for updates on startup` switch (never blocked by local or remote busy), optional `Skipped version` row with `Clear`, inline status feedback, `Check now` (scoped to `updateBusy`), and `Done`.
-   - **Delete confirmation**: Thumbnail, file name, kind, reassurance that local files stay untouched, `Cancel` (initial focus), and `Delete from VRChat` (scoped to `remoteBusy`).
-   - **Update**: Version badge, release notes link, inline progress bar and percentage during download, `Later` (initial focus), `Skip this version`, and `Update now` (all scoped to `updateBusy`).
+The top bar shows the signed-in player and the active companion. Switching between VRCX and VRCXtra changes the account and the saved instance folders together. A custom folder stays put. Keep local browsing and playback available while the inventory is offline.
+
+### Saved images
+
+Start in Emojis. Stickers and Prints also come from the companion’s saved instance folders. Photos uses the VRChat screenshot folder. After the player chooses another folder, the folder picker lets them reopen it by name. Keep the four VRChat folders visible.
+
+Show the player’s name when it’s present in a saved instance filename. Keep the original filename in the tooltip. Search by player or file name, filter by animation, and use one folder selector. A collection divided by month shows the newest month first. Load 96 images at a time and keep up to three pages in the grid. Arrow keys follow the grid, and Home and End reach the first and last match.
+
+### Preview and upload
+
+The middle pane shows the selected image against a checkerboard, dark or light background. Drop a file or press `Ctrl+O` to open it directly. Keep the image visible when switching between Emoji and Sticker.
+
+- Offer one upload button for the chosen type. GIFs and saved animated emojis use Upload animated emoji. Sticker previews use the first frame.
+- Animation style controls the emoji’s motion in VRChat. The player controls frame playback, including FPS and Linear or Ping-pong looping.
+- Compare opens a visual match. Reserve the check mark for an upload the app can link to this revision of the file. Back to saved image restores the upload settings.
+
+### My inventory
+
+Show used slots beside Emojis and Stickers. Use amber at 15 of 18 and coral at 18 of 18. When a category fills up, offer to free a slot and focus that part of the inventory. Keep the draft while the player chooses what to remove.
+
+Each thumbnail has a type icon. Use the upload name when it’s useful, then the animation style or upload date. Show the delete button on hover and keyboard focus. Confirm with the image, player and companion visible. Focus Cancel first.
+
+### Dialogs
+
+Settings shows the active folder, account, companion and app version. Players can check for updates, control startup checks and clear a skipped version. The update dialog links to release notes and focuses Later first. Keep background controls inactive while a dialog is open.
 
 ## Responsive sizes
 
-- **1024 × 640**: Left pane ~287 px (2-column grid), right pane ~277 px (2-column visual gallery), center preview ~460 px (still upload dock stacks cleanly onto two aligned rows). Zero clipping or horizontal scroll.
-- **1360 × 800**: Left pane ~381 px (3-column grid), right pane ~367 px (3-column visual gallery), center preview ~612 px (single-row still upload dock).
-- **1920 × 1080**: Left pane capped at 420 px (4-column grid), right pane capped at 390 px (3-column visual gallery), center preview 1110 px.
+| Window      | Saved images | Preview | My inventory |
+| ----------- | -----------: | ------: | -----------: |
+| 1024 × 640  |       312 px |  424 px |       288 px |
+| 1360 × 800  |       408 px |  585 px |       367 px |
+| 1920 × 1080 |       460 px | 1000 px |       460 px |
+
+The galleries use three columns and expand to four at 1660 px. Regular controls are 32 px high. Upload controls are 36 px high.

@@ -1,6 +1,8 @@
 import {
   logFailure,
-  api,
+  type Account,
+  type AnimationFilter,
+  type Companion,
   type Counts,
   type LocalLibrary,
   type LoopStyle,
@@ -11,29 +13,19 @@ import {
   type UpdateOffer,
 } from "./api";
 import { button, byId, element, icon } from "./dom";
-import { remoteKind } from "./library";
+import { companionLabel, remoteKind } from "./library";
+import { isCompanion } from "./api-schema";
+import * as pages from "./workbench-pages";
 import { type PreviewItem } from "./playback";
 import * as session from "./workbench-session";
 import * as library from "./workbench-library";
 import * as preview from "./workbench-preview";
 import * as dialogs from "./workbench-dialogs";
 import * as input from "./workbench-input";
-import {
-  type Operation,
-  pageSize,
-  defaultCounts,
-  rootSearch,
-  subfolders,
-  settingsDialog,
-  deleteDialog,
-  updateDialog,
-  replaceMedia,
-  loadPreferences,
-} from "./workbench-shared";
+import { type Operation, defaultCounts, rootSearch, settingsDialog, deleteDialog, updateDialog, replaceMedia, loadPreferences } from "./workbench-shared";
 
 export class Workbench {
   readonly prefs = loadPreferences();
-  readonly openFolders = new Set<string>();
   readonly activeOps = new Map<Operation, string>();
   readonly visibleOps = new Set<Operation>();
   readonly opTimers = new Map<Operation, number>();
@@ -48,8 +40,12 @@ export class Workbench {
   folder = "";
   query = new URLSearchParams(location.hash.slice(1)).get("search")?.slice(0, 160) ?? "";
   shouldIncludeSubfolders = true;
-  isFolderExpanded = true;
-  visibleLimit = pageSize;
+  animation: AnimationFilter = "all";
+  paging: Promise<void> | null = null;
+  localLoad: Promise<void> | null = null;
+  isLoadingLocal = false;
+  target: "sticker" | "emoji" = "emoji";
+  savedSelection: preview.SavedSelection | null = null;
   style = "stop";
   loop: LoopStyle = "linear";
   fpsOverride = "";
@@ -66,7 +62,6 @@ export class Workbench {
   dropDepth = 0;
   isDropExpected = false;
   dropSequence = 0;
-  importedPaths: string[] = [];
   pendingDelete: RemoteItem | null = null;
   currentOffer: UpdateOffer | null = null;
   seenOffer = "";
@@ -77,7 +72,10 @@ export class Workbench {
   private start = session.start;
   persist = session.persist;
   loadState = session.loadState;
-  loadLocal = session.loadLocal;
+  loadLocal = pages.loadLocal;
+  loadMoreLocal = pages.loadMoreLocal;
+  navigateLocal = pages.navigateLocal;
+  selectClient = session.selectClient;
   loadRemote = session.loadRemote;
   listen = session.listen;
   queueEvent = session.queueEvent;
@@ -92,10 +90,7 @@ export class Workbench {
   renderRemoteTools = library.renderRemoteTools;
   renderLocal = library.renderLocal;
   renderFolders = library.renderFolders;
-  folderNode = library.folderNode;
-  folderRow = library.folderRow;
   renderLocalCollection = library.renderLocalCollection;
-  loadMoreLocal = library.loadMoreLocal;
   renderRemote = library.renderRemote;
   loading = library.loading;
   changeRoot = library.changeRoot;
@@ -104,6 +99,7 @@ export class Workbench {
   refreshRemote = library.refreshRemote;
   reconnect = library.reconnect;
   chooseFolder = library.chooseFolder;
+  filterAnimation = library.filterAnimation;
   private debounceSearch = library.debounceSearch;
   applySearch = library.applySearch;
   clearSearch = library.clearSearch;
@@ -111,6 +107,7 @@ export class Workbench {
   renderBackdrop = preview.renderBackdrop;
   select = preview.select;
   jumpToRemote = preview.jumpToRemote;
+  restoreSaved = preview.restoreSaved;
   renderStage = preview.renderStage;
   renderInspector = preview.renderInspector;
   localInspector = preview.localInspector;
@@ -155,31 +152,27 @@ export class Workbench {
     );
     replaceMedia.setLoopListener((nextLoop) => {
       this.loop = nextLoop;
-      const select = document.getElementById("loop-style");
-      if (select instanceof HTMLSelectElement) select.value = nextLoop;
     });
+    const client = byId("client", HTMLSelectElement);
+    client.addEventListener("change", () => {
+      if (isCompanion(client.value)) this.selectClient(client.value);
+    });
+    const filter = byId("animation-filter", HTMLSelectElement);
+    filter.addEventListener("change", () => {
+      this.filterAnimation(filter.value === "animated" || filter.value === "still" ? filter.value : "all");
+    });
+    const folder = byId("folder", HTMLSelectElement);
+    folder.addEventListener("change", () => this.chooseFolder(folder.value));
     const localScroll = byId("local-scroll");
+    let previousScroll = 0;
     localScroll.addEventListener("scroll", () => {
-      if (localScroll.scrollHeight - localScroll.scrollTop - localScroll.clientHeight < 320) this.loadMoreLocal();
+      const top = localScroll.scrollTop;
+      if (top > previousScroll && localScroll.scrollHeight - top - localScroll.clientHeight < 360)
+        void this.loadMoreLocal("after").catch(() => logFailure("Couldn’t load more images"));
+      if (top < previousScroll && top < 360) void this.loadMoreLocal("before").catch(() => logFailure("Couldn’t load more images"));
+      previousScroll = top;
     });
     rootSearch.addEventListener("input", () => this.debounceSearch());
-    byId("folders-toggle").addEventListener("click", () => {
-      this.isFolderExpanded = !this.isFolderExpanded;
-      this.renderFolders();
-    });
-    subfolders.addEventListener("click", (event) => {
-      if (this.isSettingsBusy) event.preventDefault();
-    });
-    subfolders.addEventListener("change", () => {
-      const isNext = subfolders.checked;
-      void this.operate("settings", "Updating file list…", async () => {
-        const state = await api.settings({ includeSubfolders: isNext });
-        this.state = state;
-        this.shouldIncludeSubfolders = state.includeSubfolders;
-        this.visibleLimit = pageSize;
-        await this.loadLocal();
-      }).catch(() => logFailure("Background workbench operation failed"));
-    });
     document.addEventListener("keydown", (event) => this.handleKeys(event));
     [settingsDialog, deleteDialog, updateDialog].forEach((dialog) => {
       dialog.addEventListener("close", () => {
@@ -187,6 +180,7 @@ export class Workbench {
         if (dialog === deleteDialog) this.pendingDelete = null;
         if (dialog === updateDialog) this.currentOffer = null;
         this.operationError = "";
+        dialogs.syncModalState();
         this.offerUpdate();
       });
       dialog.addEventListener("cancel", (event) => {
@@ -202,16 +196,30 @@ export class Workbench {
     void this.start().catch(() => logFailure("Background workbench operation failed"));
   }
 
+  get client(): Companion {
+    return this.state?.client ?? this.inventory?.client ?? "vrcx";
+  }
+
+  get clientName(): string {
+    return companionLabel(this.client);
+  }
+
+  get account(): Account | null {
+    const userId = this.state?.user?.id;
+    return userId && this.inventory?.client === this.client && this.inventory.userId === userId ? { client: this.client, userId } : null;
+  }
+
   get isConnected(): boolean {
     return this.state?.connected ?? this.inventory?.connected ?? false;
   }
 
   get isLocalBusy(): boolean {
-    return this.activeOps.has("local") || this.activeOps.has("browse") || this.state?.localBusy === true;
+    return this.activeOps.has("client") || this.activeOps.has("local") || this.activeOps.has("browse") || this.state?.localBusy === true;
   }
 
   get isRemoteBusy(): boolean {
     return (
+      this.activeOps.has("client") ||
       this.activeOps.has("remote") ||
       this.activeOps.has("upload") ||
       this.activeOps.has("delete") ||
