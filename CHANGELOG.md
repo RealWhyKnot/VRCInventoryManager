@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Preview and upload saved emojis (f0b26f7)
+- Connect inventory to VRCXtra (ca4dc0f)
+- Read VRCX and VRCXtra saves (5476047)
+
 ### Changed
 
 - Adopt Pageframe 0.3 host input (37046a8)
