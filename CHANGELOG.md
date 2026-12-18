@@ -4,7 +4,11 @@
 
 ### Changed
 
-- **deps:** Bump jiff from 1.1.0 to 1.1.1 (#35) (eeac151)
+- **deps:** Bump rusqlite from 0.43.0 to 0.44.0 (#33) (c308813)
+
+### Changed
+
+- **deps-dev:** Bump @types/node from 26.6.11 to 26.6.12 (#31) (0261988)
 
 ---
 
