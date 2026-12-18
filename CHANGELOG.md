@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **deps-dev:** Bump @types/node from 26.6.11 to 26.6.12 (#31) (0261988)
+- **deps:** Bump jiff from 1.1.0 to 1.1.1 (#35) (eeac151)
 
 ---
 
