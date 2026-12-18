@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **deps-dev:** Bump @types/node from 26.6.11 to 26.6.12 (#31) (0261988)
+
 ---
 
 ## v2026.12.16.0 - 2026-12-16
