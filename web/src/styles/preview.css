@@ -77,7 +77,8 @@
   flex-direction: column;
   min-block-size: 0;
   min-inline-size: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .preview-surface {

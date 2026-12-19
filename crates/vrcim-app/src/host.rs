@@ -17,10 +17,7 @@ use winit::{
     data_transfer::{DataTransferId, TypeHint},
     dpi::{LogicalPosition, LogicalSize, PhysicalPosition},
     event::WindowEvent,
-    event_loop::{
-        ActiveEventLoop, AsyncRequestSerial, ControlFlow, DndAction, EventLoop,
-        run_on_demand::EventLoopExtRunOnDemand,
-    },
+    event_loop::{ActiveEventLoop, AsyncRequestSerial, ControlFlow, DndAction, EventLoop},
     icon::RgbaIcon,
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::{
@@ -46,7 +43,10 @@ pub(crate) fn run(url: &str, app: App, runtime: tokio::runtime::Handle) -> Resul
         drag: None,
         drop_request: None,
     };
-    event_loop.run_app_on_demand(&mut host)?;
+    event_loop
+        .run_on_demand_ext()
+        .context("Couldn't start the desktop event loop.")?
+        .run_app_on_demand(&mut host)?;
     host.error.map_or(Ok(()), Err)
 }
 

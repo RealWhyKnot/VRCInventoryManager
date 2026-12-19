@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  scrollbar-color: var(--color-border-strong) transparent;
 
   --progress-fill: 0%;
   --update-progress: 0%;

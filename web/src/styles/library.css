@@ -116,12 +116,12 @@
 
 .local-scroll {
   overflow-anchor: none;
-  scrollbar-gutter: stable;
 }
 
 .local-scroll,
 .remote-scroll {
   padding: var(--space-3);
+  scrollbar-gutter: stable;
 }
 
 .asset-grid,

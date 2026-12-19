@@ -430,10 +430,9 @@ input:is(:disabled, [aria-disabled="true"]) {
   flex: 1;
   min-block-size: 0;
   min-inline-size: 0;
-  overflow: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--color-border-strong) transparent;
 }
 
 .switch-label {
