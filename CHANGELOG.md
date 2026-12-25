@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Override domutils to patched 4.1.x (ceb3cd4)
+
 ### Changed
 
 - **deps:** Bump rusqlite from 0.43.0 to 0.44.0 (#33) (c308813)
