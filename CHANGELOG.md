@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps-dev:** Bump globals from 17.15.0 to 17.15.1 (#43) (b1fa09d)
+
+### Changed
+
 - **deps:** Bump tracing from 0.1.44 to 0.1.45 (#42) (87805b3)
 
 ### Changed
