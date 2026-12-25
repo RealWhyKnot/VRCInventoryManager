@@ -32,5 +32,8 @@
     "stylelint-high-performance-animation": "2.1.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0"
+  },
+  "overrides": {
+    "domutils": ">=4.1.0"
   }
 }
