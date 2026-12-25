@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **deps-dev:** Bump typescript-eslint from 8.75.0 to 8.77.0 (#37) (990c8bc)
+
 ### Fixed
 
 - Override domutils to patched 4.1.x (ceb3cd4)
