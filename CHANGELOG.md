@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **deps-dev:** Bump typescript-eslint from 8.75.0 to 8.77.0 (#37) (990c8bc)
+- **deps-dev:** Bump eslint-config-prettier from 10.1.9 to 10.2.0 (#41) (341f521)
 
 ### Fixed
 
