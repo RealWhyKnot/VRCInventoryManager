@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **deps-dev:** Bump globals from 17.15.0 to 17.15.1 (#43) (b1fa09d)
+- **deps:** Bump tokio from 1.54.2 to 1.55.0 (#44) (dfda381)
 
 ### Changed
 
