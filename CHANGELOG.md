@@ -4,6 +4,10 @@
 
 ### Changed
 
+- **deps:** Bump tracing from 0.1.44 to 0.1.45 (#42) (87805b3)
+
+### Changed
+
 - **deps-dev:** Bump eslint-config-prettier from 10.1.9 to 10.2.0 (#41) (341f521)
 
 ### Fixed
