@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add support link in settings dialog (ddbc7d7)
+
 ### Changed
 
 - **deps:** Bump tokio from 1.54.2 to 1.55.0 (#44) (dfda381)
