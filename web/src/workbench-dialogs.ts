@@ -146,6 +146,22 @@ export function renderSettings(this: Workbench): void {
     element(
       "div",
       { class: "dialog-actions" },
+      button(
+        "Support",
+        null,
+        () => {
+          this.settingsNotice = "";
+          void api.openExternal({ url: "https://whyknot.dev/supporters" }).catch((error: unknown) => {
+            this.operationError = errorText(error);
+            this.renderSettings();
+          });
+        },
+        {
+          class: "ghost-button settings-support",
+          title: "After you support me on Patreon, you can choose to show your display name and tier on my sites.",
+          key: "settings-support",
+        }
+      ),
       button(this.working("update", "Check now"), "refresh", () => this.checkForUpdate(), {
         blocked: this.isUpdateBusy,
         key: "check-now",

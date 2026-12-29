@@ -380,6 +380,7 @@ pub(crate) fn allowed_external(url: &Url) -> bool {
                     })
             }),
         Some("vrchat.com") => matches!(path.as_str(), "/" | "/home" | "/home/"),
+        Some("whyknot.dev") => matches!(path.as_str(), "/supporters" | "/supporters/"),
         _ => false,
     }
 }
