@@ -169,7 +169,8 @@ if ($Mode -eq 'Append') {
     }
 
     $newBody = (($newBodyLines -join "`n").TrimEnd()) + "`n`n"
-    $updated = [regex]::Replace($content, '(?ms)^## Unreleased\s*', "## Unreleased`n`n$newBody", 1)
+    $appendReplacement = ("## Unreleased`n`n$newBody").Replace('$', '$$')
+    $updated = [regex]::Replace($content, '(?ms)^## Unreleased\s*', $appendReplacement, 1)
     Write-TextUtf8 -Path $ChangelogPath -Content $updated
     exit 0
 }
@@ -183,7 +184,8 @@ if ($Mode -eq 'Promote') {
     if (-not [string]::IsNullOrWhiteSpace($body)) {
         $replacement += "$body`n`n"
     }
-    $updated = [regex]::Replace($content, '(?ms)^## Unreleased\s*.*?(?=^---|\z)', $replacement.TrimEnd() + "`n`n", 1)
+    $promoteReplacement = ($replacement.TrimEnd() + "`n`n").Replace('$', '$$')
+    $updated = [regex]::Replace($content, '(?ms)^## Unreleased\s*.*?(?=^---|\z)', $promoteReplacement, 1)
     Write-TextUtf8 -Path $ChangelogPath -Content $updated
     exit 0
 }
