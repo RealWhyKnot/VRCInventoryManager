@@ -40,7 +40,7 @@ pub(crate) fn run(url: &str, app: App, runtime: tokio::runtime::Handle) -> Resul
         view: None,
         error: None,
         input: WinitInput::new(),
-        drag: None,
+        drag: FileDrag::new(),
         drop_request: None,
     };
     event_loop
@@ -50,6 +50,140 @@ pub(crate) fn run(url: &str, app: App, runtime: tokio::runtime::Handle) -> Resul
     host.error.map_or(Ok(()), Err)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DragKind {
+    Files,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DragStep {
+    None,
+    Hover(PhysicalPosition<f64>),
+    Leave,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DropStep {
+    Fetch(PhysicalPosition<f64>),
+    Leave,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DragState<Id> {
+    PendingFiles(Id),
+    HoveringFiles {
+        id: Id,
+        at: PhysicalPosition<f64>,
+        accepted: bool,
+    },
+    Ignored(Id),
+}
+
+pub(crate) struct FileDrag<Id = DataTransferId> {
+    state: Option<DragState<Id>>,
+}
+
+impl<Id: Copy + PartialEq> FileDrag<Id> {
+    pub(crate) const fn new() -> Self {
+        Self { state: None }
+    }
+
+    pub(crate) fn enter(
+        &mut self,
+        id: Id,
+        kind: DragKind,
+        position: Option<PhysicalPosition<f64>>,
+    ) -> DragStep {
+        let was_hovering = matches!(self.state, Some(DragState::HoveringFiles { .. }));
+        match kind {
+            DragKind::Files => {
+                self.state = Some(DragState::PendingFiles(id));
+                match position {
+                    Some(at) => DragStep::Hover(at),
+                    None if was_hovering => DragStep::Leave,
+                    None => DragStep::None,
+                }
+            }
+            DragKind::Other => {
+                self.state = Some(DragState::Ignored(id));
+                if was_hovering {
+                    DragStep::Leave
+                } else {
+                    DragStep::None
+                }
+            }
+        }
+    }
+
+    pub(crate) fn position(
+        &mut self,
+        id: Id,
+        position: PhysicalPosition<f64>,
+        classify: impl FnOnce() -> DragKind,
+    ) -> DragStep {
+        match self.state {
+            Some(DragState::PendingFiles(active)) if active == id => DragStep::Hover(position),
+            Some(DragState::HoveringFiles { id: active, .. }) if active == id => {
+                DragStep::Hover(position)
+            }
+            Some(
+                DragState::PendingFiles(_)
+                | DragState::HoveringFiles { .. }
+                | DragState::Ignored(_),
+            ) => DragStep::None,
+            None => match classify() {
+                DragKind::Files => {
+                    self.state = Some(DragState::PendingFiles(id));
+                    DragStep::Hover(position)
+                }
+                DragKind::Other => {
+                    self.state = Some(DragState::Ignored(id));
+                    DragStep::None
+                }
+            },
+        }
+    }
+
+    pub(crate) fn record_hover(
+        &mut self,
+        id: Id,
+        at: PhysicalPosition<f64>,
+        accepted: bool,
+    ) -> bool {
+        let changed = !matches!(
+            self.state,
+            Some(DragState::HoveringFiles {
+                id: active,
+                accepted: was,
+                ..
+            }) if active == id && was == accepted
+        );
+        self.state = Some(DragState::HoveringFiles { id, at, accepted });
+        changed
+    }
+
+    pub(crate) fn leave(&mut self) -> DragStep {
+        match self.state.take() {
+            Some(DragState::HoveringFiles { .. }) => DragStep::Leave,
+            Some(DragState::PendingFiles(_) | DragState::Ignored(_)) | None => DragStep::None,
+        }
+    }
+
+    pub(crate) fn drop_target(&mut self, id: Id) -> DropStep {
+        match self.state.take() {
+            Some(DragState::HoveringFiles {
+                id: active,
+                at,
+                accepted: true,
+            }) if active == id => DropStep::Fetch(at),
+            Some(DragState::HoveringFiles { .. }) => DropStep::Leave,
+            Some(DragState::PendingFiles(_) | DragState::Ignored(_)) | None => DropStep::None,
+        }
+    }
+}
+
 struct Desktop {
     app: App,
     runtime: tokio::runtime::Handle,
@@ -57,7 +191,7 @@ struct Desktop {
     view: Option<View>,
     error: Option<anyhow::Error>,
     input: WinitInput,
-    drag: Option<(DataTransferId, PhysicalPosition<f64>, bool)>,
+    drag: FileDrag,
     drop_request: Option<(AsyncRequestSerial, PhysicalPosition<f64>)>,
 }
 
@@ -228,19 +362,28 @@ impl Desktop {
             view.window().request_redraw();
         }
         let accepted = view.drop_accepted();
-        if self.drag.is_none_or(|(_, _, was)| was != accepted) {
+        if self.drag.record_hover(id, at, accepted) {
             let actions: &[DndAction] = if accepted { &[DndAction::Copy] } else { &[] };
             let _ = event_loop.set_valid_dnd_actions(id, actions);
         }
-        self.drag = Some((id, at, accepted));
     }
 
-    fn file_leave(&mut self) {
-        self.drag = None;
+    fn clear_hover_ui(&mut self) {
         if let Some(view) = &mut self.view
             && view.handle_input(HostInputEvent::FilesHoverLeft)
         {
             view.window().request_redraw();
+        }
+    }
+
+    fn drag_kind(event_loop: &dyn ActiveEventLoop, id: DataTransferId) -> DragKind {
+        if event_loop
+            .data_transfer(id)
+            .is_ok_and(|data| data.has_type(&TypeHint::UriList))
+        {
+            DragKind::Files
+        } else {
+            DragKind::Other
         }
     }
 
@@ -280,36 +423,41 @@ impl ApplicationHandler for Desktop {
                 event_loop.exit();
             }
             WindowEvent::DragEntered { id, position } => {
-                let files = event_loop
-                    .data_transfer(id)
-                    .is_ok_and(|data| data.has_type(&TypeHint::UriList));
-                self.drag = None;
-                if files && let Some(at) = position {
-                    self.file_hover(event_loop, id, at);
+                let kind = Self::drag_kind(event_loop, id);
+                match self.drag.enter(id, kind, position) {
+                    DragStep::None => {}
+                    DragStep::Hover(at) => self.file_hover(event_loop, id, at),
+                    DragStep::Leave => self.clear_hover_ui(),
                 }
             }
             WindowEvent::DragPosition { id, position, .. } => {
-                if self.drag.is_none_or(|(active, _, _)| active == id) {
-                    self.file_hover(event_loop, id, position);
+                match self
+                    .drag
+                    .position(id, position, || Self::drag_kind(event_loop, id))
+                {
+                    DragStep::None => {}
+                    DragStep::Hover(at) => self.file_hover(event_loop, id, at),
+                    DragStep::Leave => self.clear_hover_ui(),
                 }
             }
-            WindowEvent::DragLeft { .. } => self.file_leave(),
-            WindowEvent::DragDropped { id, .. } => {
-                let accepted = self.drag.filter(|&(active, _, ok)| active == id && ok);
-                self.drag = None;
-                match accepted {
-                    Some((_, at, _)) => {
-                        self.drop_request = event_loop
-                            .fetch_data_transfer(id, &TypeHint::UriList)
-                            .ok()
-                            .map(|serial| (serial, at));
-                        if self.drop_request.is_none() {
-                            self.file_leave();
-                        }
+            WindowEvent::DragLeft { .. } => {
+                if self.drag.leave() == DragStep::Leave {
+                    self.clear_hover_ui();
+                }
+            }
+            WindowEvent::DragDropped { id, .. } => match self.drag.drop_target(id) {
+                DropStep::Fetch(at) => {
+                    self.drop_request = event_loop
+                        .fetch_data_transfer(id, &TypeHint::UriList)
+                        .ok()
+                        .map(|serial| (serial, at));
+                    if self.drop_request.is_none() {
+                        self.clear_hover_ui();
                     }
-                    None => self.file_leave(),
                 }
-            }
+                DropStep::Leave => self.clear_hover_ui(),
+                DropStep::None => {}
+            },
             WindowEvent::DataTransferReceived { serial, value, .. }
                 if self
                     .drop_request
@@ -331,7 +479,11 @@ impl ApplicationHandler for Desktop {
                     .filter_map(|uri| Url::parse(&uri).ok()?.to_file_path().ok())
                     .take(257)
                     .collect();
-                self.file_drop(at, paths);
+                if paths.is_empty() {
+                    self.clear_hover_ui();
+                } else {
+                    self.file_drop(at, paths);
+                }
             }
             other => self.input(&other),
         }
