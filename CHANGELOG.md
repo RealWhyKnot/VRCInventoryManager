@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Escape dollar tokens in changelog (e6d3ec1)
+
 ### Added
 
 - Add support link in settings dialog (ddbc7d7)
