@@ -12,6 +12,8 @@ use regex::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::image_pipeline::MAX_FRAMES;
+
 pub const ANIMATION_STYLES: [&str; 27] = [
     "aura",
     "bats",
@@ -233,7 +235,10 @@ impl LocalAsset {
     #[must_use]
     pub fn is_sprite_sheet(&self) -> bool {
         self.ext == "png"
-            && self.metadata.frames.unwrap_or(0) > 1
+            && self
+                .metadata
+                .frames
+                .is_some_and(|frames| (2..=MAX_FRAMES).contains(&frames))
             && self.metadata.fps.unwrap_or(0) > 0
     }
 

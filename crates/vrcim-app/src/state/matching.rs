@@ -35,10 +35,7 @@ pub(crate) fn remote_hash_key(item: &RemoteItem) -> String {
 }
 
 pub(crate) fn local_sprite_frames(asset: &LocalAsset) -> Option<u32> {
-    asset
-        .metadata
-        .frames
-        .filter(|&frames| asset.is_sprite_sheet() && frames <= MAX_FRAMES)
+    asset.metadata.frames.filter(|_| asset.is_sprite_sheet())
 }
 
 pub(crate) fn remote_sprite_frames(item: &RemoteItem) -> Option<u32> {
