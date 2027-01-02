@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- Drop stale remote loads after state sync (0690943)
+- Ignore non-file drags in desktop host (411f5a3)
+- Cap sprite sheet detection at 64 frames (dcd5303)
+
+### Fixed
+
 - Escape dollar tokens in changelog (e6d3ec1)
 
 ### Added
