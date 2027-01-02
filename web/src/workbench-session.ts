@@ -63,15 +63,21 @@ export function persist(this: Workbench): void {
 
 export async function loadState(this: Workbench): Promise<void> {
   const request = ++this.stateRequest;
+  const remoteGeneration = this.remoteGeneration;
   try {
     const next = await api.state();
     if (request !== this.stateRequest) return;
     const old = this.state;
     const hasChangedAccount = old && (old.client !== next.client || old.user?.id !== next.user?.id);
     if (hasChangedAccount) {
-      this.remoteRequest++;
-      this.inventory = null;
-      this.remoteError = "";
+      if (this.inventory && (this.inventory.client !== next.client || this.inventory.userId !== (next.user?.id ?? null))) {
+        this.inventory = null;
+      }
+      if (this.remoteGeneration === remoteGeneration) {
+        this.remoteRequest++;
+        this.inventory = null;
+        this.remoteError = "";
+      }
       if (this.selected?.source === "remote") this.restoreSaved();
       if (deleteDialog.open) deleteDialog.close();
     }
@@ -104,12 +110,15 @@ export async function loadState(this: Workbench): Promise<void> {
 
 export async function loadRemote(this: Workbench): Promise<void> {
   const request = ++this.remoteRequest;
+  const generation = ++this.remoteGeneration;
   try {
     const inventory = await api.inventory();
     if (request !== this.remoteRequest) return;
     if (this.state && (inventory.client !== this.client || inventory.userId !== (this.state.user?.id ?? null))) {
       await this.loadState();
-      if (inventory.client !== this.client || inventory.userId !== (this.state.user?.id ?? null) || this.inventory) return;
+      if (generation !== this.remoteGeneration || inventory.client !== this.client || inventory.userId !== (this.state.user?.id ?? null) || this.inventory) {
+        return;
+      }
     }
     this.inventory = inventory;
     this.remoteError = "";

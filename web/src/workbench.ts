@@ -55,6 +55,7 @@ export class Workbench {
   localRequest = 0;
   isFirstLibrary = true;
   remoteRequest = 0;
+  remoteGeneration = 0;
   stateRequest = 0;
   operationError = "";
   settingsNotice = "";
